@@ -2127,7 +2127,7 @@ class HudSidebarController(
         isDevModeOn: Boolean,
         hasDirect: Boolean,
         isShizukuOn: Boolean,
-        activeAnim: AnimationSpeedOption,
+        activeAnim: AnimationSpeedOption?,
         activeHzLock: RefreshRateLockOption,
         activeDns: PrivateDnsPreset,
         tweakStates: Map<DevMultiWindowTweak, Boolean>,
