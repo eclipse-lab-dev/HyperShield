@@ -441,6 +441,11 @@ fun HyperShieldApp(
                                 onRefreshAudit = { viewModel.runPermissionAudit() },
                                 onToggleShowSystemApps = { viewModel.setShowSystemApps(it) },
                                 onRefreshApps = { viewModel.loadInstalledApps() },
+                                settings = settings,
+                                onSelectCallBlockTarget = { viewModel.setCallBlockTarget(it) },
+                                onToggleAutoBlockCallsInGames = { viewModel.setAutoBlockCallsInGames(it) },
+                                onToggleFallbackUnknownSim = { viewModel.setFallbackBlockUnknownSim(it) },
+                                onResetBlockedCallCount = { viewModel.resetBlockedCallCount() },
                             )
                         }
 
@@ -488,6 +493,10 @@ fun HyperShieldApp(
                                 onNudgeCrosshairOffset = { dx, dy -> viewModel.nudgeCrosshairOffset(dx, dy) },
                                 onResetCrosshairOffset = { viewModel.resetCrosshairOffset() },
                                 onSaveCustomPrivateDns = { viewModel.setCustomPrivateDns(it) },
+                                onSelectCallBlockTarget = { viewModel.setCallBlockTarget(it) },
+                                onToggleAutoBlockCallsInGames = { viewModel.setAutoBlockCallsInGames(it) },
+                                onToggleFallbackUnknownSim = { viewModel.setFallbackBlockUnknownSim(it) },
+                                onResetBlockedCallCount = { viewModel.resetBlockedCallCount() },
                                 onToggleShizukuProMode = { viewModel.setShizukuProMode(it) },
                                 onClearGameSessions = { viewModel.clearGameSessions() },
                                 onAddGame = { viewModel.addSelectedGame(it) },

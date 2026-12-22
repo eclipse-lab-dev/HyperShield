@@ -119,6 +119,7 @@ enum class FpsDetailScreen {
     GAMING_CROSSHAIR,
     THERMAL_PING_ALERTS,
     ENGINE_AND_PROFILER,
+    CALL_BLOCKER,
 }
 
 @Composable

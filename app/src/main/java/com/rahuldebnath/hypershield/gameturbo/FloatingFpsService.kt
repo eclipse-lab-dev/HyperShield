@@ -59,6 +59,7 @@ import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
 import com.example.MainActivity
 import com.example.R
+import com.rahuldebnath.hypershield.data.CallBlockTarget
 import com.rahuldebnath.hypershield.data.ChargingGlowMode
 import com.rahuldebnath.hypershield.data.CrosshairStyle
 import com.rahuldebnath.hypershield.data.FpsOverlayPreset
@@ -98,6 +99,7 @@ class FloatingFpsService : Service() {
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val sessionSaveScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var reloadJob: Job? = null
+    private var deferredSidebarRefreshJob: Job? = null
 
     private var overlayRoot: LinearLayout? = null
     private var overlayBackground: GradientDrawable? = null
@@ -158,6 +160,7 @@ class FloatingFpsService : Service() {
     private var chargingCapsuleTopOffsetDp: Int = HyperShieldSettingsState.DEFAULT_CHARGING_CAPSULE_TOP_OFFSET_DP
     private var autoGamePackages: Set<String> = emptySet()
     private var customPrivateDns: String = ""
+    private var callBlockTarget: CallBlockTarget = CallBlockTarget.OFF
 
     private var hasLoadedInitialState: Boolean = false
     private var activeSelectedGamePkg: String? = null
@@ -419,6 +422,7 @@ class FloatingFpsService : Service() {
         crosshairOffsetX = crosshairOffsetX,
         crosshairOffsetY = crosshairOffsetY,
         customPrivateDns = customPrivateDns,
+        callBlockTarget = callBlockTarget,
     )
 
     private val sidebarCallbacks = object : HudControlCallbacks {
@@ -454,6 +458,13 @@ class FloatingFpsService : Service() {
             if (isOverlayAdded) applyOverlayStyling()
             hudSidebarController?.syncControlState(buildHudControlState())
             persistAsync { preferences.setLockHudPosition(locked) }
+        }
+
+        override fun onCycleCallBlockTarget() {
+            val next = callBlockTarget.next()
+            callBlockTarget = next
+            hudSidebarController?.syncControlState(buildHudControlState())
+            persistAsync { preferences.setCallBlockTarget(next) }
         }
 
         override fun onSelectPreset(preset: FpsOverlayPreset) {
@@ -691,11 +702,26 @@ class FloatingFpsService : Service() {
             activeGamePackageProvider = { activeSelectedGamePkg },
             controlStateProvider = { buildHudControlState() },
             callbacks = sidebarCallbacks,
-            onPanelOpenChanged = {
-                evaluateOverlayVisibility()
-                if (hudSidebarController?.isPanelOpen == true) {
+            onPanelOpenChanged = { isOpen ->
+                deferredSidebarRefreshJob?.cancel()
+                deferredSidebarRefreshJob = null
+                if (isOpen) {
+                    // Render cached state immediately; defer heavy IPC telemetry reads until after the 190ms slide-in
                     hudSidebarController?.syncControlState(buildHudControlState())
-                    updateOverlayMetrics()
+                    deferredSidebarRefreshJob = serviceScope.launch {
+                        delay(220L)
+                        if (hudSidebarController?.isPanelOpen != true) return@launch
+                        val refreshedNet = withContext(Dispatchers.Default) {
+                            sampleOfflineThermalAndPowerIfDue(force = false)
+                            sampleLiveNetSpeed()
+                        }
+                        if (hudSidebarController?.isPanelOpen != true) return@launch
+                        latestNetSpeedText = refreshedNet
+                        evaluateOverlayVisibility()
+                        updateOverlayMetrics()
+                    }
+                } else {
+                    evaluateOverlayVisibility()
                 }
             },
         )
@@ -962,6 +988,9 @@ class FloatingFpsService : Service() {
         if (intent.hasExtra(EXTRA_CUSTOM_PRIVATE_DNS)) {
             customPrivateDns = intent.getStringExtra(EXTRA_CUSTOM_PRIVATE_DNS)?.trim().orEmpty()
         }
+        intent.getStringExtra(EXTRA_CALL_BLOCK_TARGET)?.let {
+            callBlockTarget = CallBlockTarget.fromId(it)
+        }
         intent.getStringArrayListExtra(EXTRA_AUTO_GAME_PACKAGES)?.let { list ->
             autoGamePackages = list.toSet()
             if (activeSelectedGamePkg != null && activeSelectedGamePkg !in autoGamePackages) {
@@ -991,6 +1020,9 @@ class FloatingFpsService : Service() {
         detachCrosshairOverlay()
         cancelOverlayAnimators()
         reloadJob?.cancel()
+        deferredSidebarRefreshJob?.cancel()
+        deferredSidebarRefreshJob = null
+        activeGamePackage = null
         serviceScope.cancel()
         stopFrameTracking()
         mainHandler.removeCallbacks(applyStylingRunnable)
@@ -1109,6 +1141,7 @@ class FloatingFpsService : Service() {
         )
         autoGamePackages = state.autoFpsGamePackages
         customPrivateDns = state.customPrivateDns
+        callBlockTarget = state.callBlockTarget
         if (activeSelectedGamePkg != null && activeSelectedGamePkg !in autoGamePackages) {
             updateActiveSelectedGame(null)
         }
@@ -2140,6 +2173,7 @@ class FloatingFpsService : Service() {
             finishActiveGameSession()
         }
         activeSelectedGamePkg = nextPkg
+        activeGamePackage = nextPkg
         latestShizukuSample = null
         latestShizukuSampleElapsedMs = 0L
         shizukuFpsProvider.resetSessionCache()
@@ -3082,6 +3116,7 @@ class FloatingFpsService : Service() {
         const val EXTRA_CHARGING_CAPSULE_TOP_OFFSET_DP = "extra_charging_capsule_top_offset_dp"
         const val EXTRA_AUTO_GAME_PACKAGES = "extra_auto_game_packages"
         const val EXTRA_CUSTOM_PRIVATE_DNS = "extra_custom_private_dns"
+        const val EXTRA_CALL_BLOCK_TARGET = "extra_call_block_target"
 
         private val COLOR_OVERLAY_BG_TOP = Color.parseColor("#E3131E3E")
         private val COLOR_OVERLAY_BG_BOTTOM = Color.parseColor("#D9080E22")
@@ -3095,6 +3130,9 @@ class FloatingFpsService : Service() {
         private val COLOR_BORDER_NORMAL = Color.parseColor("#42FFFFFF")
 
         val isServiceRunning = AtomicBoolean(false)
+
+        @Volatile
+        var activeGamePackage: String? = null
 
         private val _isServiceRunningFlow = MutableStateFlow(false)
         val isServiceRunningFlow: StateFlow<Boolean> = _isServiceRunningFlow.asStateFlow()
@@ -3256,6 +3294,7 @@ class FloatingFpsService : Service() {
                     ArrayList(state.autoFpsGamePackages),
                 )
                 putExtra(EXTRA_CUSTOM_PRIVATE_DNS, state.customPrivateDns)
+                putExtra(EXTRA_CALL_BLOCK_TARGET, state.callBlockTarget.id)
             }
 
         fun syncWithSettings(context: Context, state: HyperShieldSettingsState) {

@@ -9,6 +9,7 @@ import android.net.Uri
 import android.os.PowerManager
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.rahuldebnath.hypershield.data.CallBlockTarget
 import com.rahuldebnath.hypershield.data.ChargingGlowMode
 import com.rahuldebnath.hypershield.data.CrosshairStyle
 import com.rahuldebnath.hypershield.data.FpsOverlayPreset
@@ -893,6 +894,34 @@ class HyperShieldViewModel(application: Application) : AndroidViewModel(applicat
             if (updated.hasAnyOverlayEnabled) {
                 FloatingFpsService.syncWithSettings(appContext, updated)
             }
+        }
+    }
+
+    fun setCallBlockTarget(target: CallBlockTarget) {
+        viewModelScope.launch {
+            preferences.setCallBlockTarget(target)
+            val updated = settings.value.copy(callBlockTarget = target)
+            if (updated.hasAnyOverlayEnabled) {
+                FloatingFpsService.syncWithSettings(appContext, updated)
+            }
+        }
+    }
+
+    fun setAutoBlockCallsInGames(enabled: Boolean) {
+        viewModelScope.launch {
+            preferences.setAutoBlockCallsInGames(enabled)
+        }
+    }
+
+    fun setFallbackBlockUnknownSim(enabled: Boolean) {
+        viewModelScope.launch {
+            preferences.setFallbackBlockUnknownSim(enabled)
+        }
+    }
+
+    fun resetBlockedCallCount() {
+        viewModelScope.launch {
+            preferences.resetBlockedCallCount()
         }
     }
 

@@ -23,6 +23,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.CenterFocusStrong
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.PhoneDisabled
 import androidx.compose.material.icons.rounded.QueryStats
 import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.Thermostat
@@ -50,10 +51,12 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.rahuldebnath.hypershield.data.CallBlockTarget
 import com.rahuldebnath.hypershield.data.CrosshairStyle
 import com.rahuldebnath.hypershield.data.FpsOverlayPreset
 import com.rahuldebnath.hypershield.data.HyperShieldSettingsState
 import com.rahuldebnath.hypershield.gameturbo.FloatingFpsService
+import com.rahuldebnath.hypershield.hardware.CallBlockerHelper
 import com.rahuldebnath.hypershield.hardware.DeveloperTweaksHelper
 import com.rahuldebnath.hypershield.hardware.DeviceHardwareInfo
 import com.rahuldebnath.hypershield.hardware.InstalledAppEntry
@@ -111,6 +114,10 @@ fun FpsTurboTab(
     onNudgeCrosshairOffset: (deltaX: Int, deltaY: Int) -> Unit = { _, _ -> },
     onResetCrosshairOffset: () -> Unit = {},
     onSaveCustomPrivateDns: (String) -> Unit = {},
+    onSelectCallBlockTarget: (CallBlockTarget) -> Unit = {},
+    onToggleAutoBlockCallsInGames: (Boolean) -> Unit = {},
+    onToggleFallbackUnknownSim: (Boolean) -> Unit = {},
+    onResetBlockedCallCount: () -> Unit = {},
     onToggleShizukuProMode: (Boolean) -> Unit,
     onClearGameSessions: () -> Unit,
     onAddGame: (String) -> Unit,
@@ -293,6 +300,18 @@ fun FpsTurboTab(
                 onClearGameSessions = onClearGameSessions,
                 onRemoveGame = onRemoveGame,
                 onToggleAutoFpsGame = onToggleAutoFpsGame,
+                onBack = { activeDetail = null },
+                modifier = modifier,
+            )
+            return
+        }
+        FpsDetailScreen.CALL_BLOCKER -> {
+            CallBlockerDetailScreen(
+                settings = settings,
+                onSelectCallBlockTarget = onSelectCallBlockTarget,
+                onToggleAutoBlockInGames = onToggleAutoBlockCallsInGames,
+                onToggleFallbackUnknownSim = onToggleFallbackUnknownSim,
+                onResetBlockedCallCount = onResetBlockedCallCount,
                 onBack = { activeDetail = null },
                 modifier = modifier,
             )
@@ -513,6 +532,32 @@ fun FpsTurboTab(
                 onClick = { activeDetail = FpsDetailScreen.THERMAL_PING_ALERTS },
                 modifier = Modifier.testTag("fps_option_thermal_ping"),
             )
+        }
+
+        if (CallBlockerHelper.isSupported()) {
+            item {
+                val callBadgeText = when {
+                    settings.callBlockTarget != CallBlockTarget.OFF -> settings.callBlockTarget.shortLabel
+                    settings.autoBlockCallsInGames -> "Auto"
+                    else -> "Off"
+                }
+                val callBadgeColor = when {
+                    settings.callBlockTarget == CallBlockTarget.BOTH -> HyperRed
+                    settings.callBlockTarget != CallBlockTarget.OFF -> HyperAmber
+                    settings.autoBlockCallsInGames -> HyperCyan
+                    else -> TextSecondary
+                }
+                GlassOptionCard(
+                    title = "Game Call Blocker",
+                    subtitle = "Zero-root Dual-SIM call screening • ${settings.blockedCallCount} blocked",
+                    icon = Icons.Rounded.PhoneDisabled,
+                    iconAccent = if (settings.callBlockTarget != CallBlockTarget.OFF) HyperRed else HyperCyan,
+                    statusBadgeText = callBadgeText,
+                    statusBadgeColor = callBadgeColor,
+                    onClick = { activeDetail = FpsDetailScreen.CALL_BLOCKER },
+                    modifier = Modifier.testTag("fps_option_call_blocker"),
+                )
+            }
         }
 
         item {

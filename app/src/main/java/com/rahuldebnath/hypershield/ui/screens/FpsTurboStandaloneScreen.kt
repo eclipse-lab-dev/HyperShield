@@ -45,6 +45,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.rahuldebnath.hypershield.data.CallBlockTarget
 import com.rahuldebnath.hypershield.data.CrosshairStyle
 import com.rahuldebnath.hypershield.data.FpsOverlayPreset
 import com.rahuldebnath.hypershield.data.HyperShieldSettingsState
@@ -102,6 +103,10 @@ fun FpsTurboStandaloneScreen(
     onNudgeCrosshairOffset: (deltaX: Int, deltaY: Int) -> Unit = { _, _ -> },
     onResetCrosshairOffset: () -> Unit = {},
     onSaveCustomPrivateDns: (String) -> Unit = {},
+    onSelectCallBlockTarget: (CallBlockTarget) -> Unit = {},
+    onToggleAutoBlockCallsInGames: (Boolean) -> Unit = {},
+    onToggleFallbackUnknownSim: (Boolean) -> Unit = {},
+    onResetBlockedCallCount: () -> Unit = {},
     onToggleShizukuProMode: (Boolean) -> Unit,
     onClearGameSessions: () -> Unit,
     onAddGame: (String) -> Unit,
@@ -262,6 +267,10 @@ fun FpsTurboStandaloneScreen(
                 onNudgeCrosshairOffset = onNudgeCrosshairOffset,
                 onResetCrosshairOffset = onResetCrosshairOffset,
                 onSaveCustomPrivateDns = onSaveCustomPrivateDns,
+                onSelectCallBlockTarget = onSelectCallBlockTarget,
+                onToggleAutoBlockCallsInGames = onToggleAutoBlockCallsInGames,
+                onToggleFallbackUnknownSim = onToggleFallbackUnknownSim,
+                onResetBlockedCallCount = onResetBlockedCallCount,
                 onToggleShizukuProMode = onToggleShizukuProMode,
                 onClearGameSessions = onClearGameSessions,
                 onAddGame = onAddGame,

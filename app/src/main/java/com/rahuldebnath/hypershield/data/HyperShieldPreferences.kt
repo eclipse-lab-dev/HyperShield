@@ -63,6 +63,28 @@ enum class ChargingGlowMode(
     }
 }
 
+enum class CallBlockTarget(
+    val id: String,
+    val label: String,
+    val shortLabel: String,
+) {
+    OFF("OFF", "Off", "OFF"),
+    SIM_1("SIM_1", "SIM 1", "SIM 1"),
+    SIM_2("SIM_2", "SIM 2", "SIM 2"),
+    BOTH("BOTH", "Both SIMs", "BOTH");
+
+    fun next(): CallBlockTarget = when (this) {
+        OFF -> SIM_1
+        SIM_1 -> SIM_2
+        SIM_2 -> BOTH
+        BOTH -> OFF
+    }
+
+    companion object {
+        fun fromId(id: String?): CallBlockTarget = entries.firstOrNull { it.id == id } ?: OFF
+    }
+}
+
 data class GameSessionRecord(
     val id: String,
     val packageName: String,
@@ -116,6 +138,10 @@ data class HyperShieldSettingsState(
     val chargingCapsuleWidthDp: Int = DEFAULT_CHARGING_CAPSULE_WIDTH_DP,
     val chargingCapsuleHeightDp: Int = DEFAULT_CHARGING_CAPSULE_HEIGHT_DP,
     val chargingCapsuleTopOffsetDp: Int = DEFAULT_CHARGING_CAPSULE_TOP_OFFSET_DP,
+    val callBlockTarget: CallBlockTarget = CallBlockTarget.OFF,
+    val autoBlockCallsInGames: Boolean = false,
+    val fallbackBlockUnknownSim: Boolean = false,
+    val blockedCallCount: Int = 0,
 ) {
     val hasAnyOverlayEnabled: Boolean
         get() = fpsAlwaysShow || fpsAutoGamesOnly || sidebarAlwaysShow || sidebarAutoGamesOnly || crosshairEnabled
@@ -235,6 +261,10 @@ class HyperShieldPreferences(private val context: Context) {
         val CHARGING_CAPSULE_WIDTH_DP = intPreferencesKey("charging_capsule_width_dp")
         val CHARGING_CAPSULE_HEIGHT_DP = intPreferencesKey("charging_capsule_height_dp")
         val CHARGING_CAPSULE_TOP_OFFSET_DP = intPreferencesKey("charging_capsule_top_offset_dp")
+        val CALL_BLOCK_TARGET = stringPreferencesKey("call_block_target")
+        val AUTO_BLOCK_CALLS_IN_GAMES = booleanPreferencesKey("auto_block_calls_in_games")
+        val FALLBACK_BLOCK_UNKNOWN_SIM = booleanPreferencesKey("fallback_block_unknown_sim")
+        val BLOCKED_CALL_COUNT = intPreferencesKey("blocked_call_count")
     }
 
     val settingsFlow: Flow<HyperShieldSettingsState> = context.hyperShieldDataStore.data.map { prefs ->
@@ -378,6 +408,10 @@ class HyperShieldPreferences(private val context: Context) {
                     HyperShieldSettingsState.MIN_CHARGING_CAPSULE_TOP_OFFSET_DP,
                     HyperShieldSettingsState.MAX_CHARGING_CAPSULE_TOP_OFFSET_DP,
                 ),
+            callBlockTarget = CallBlockTarget.fromId(prefs[Keys.CALL_BLOCK_TARGET]),
+            autoBlockCallsInGames = prefs[Keys.AUTO_BLOCK_CALLS_IN_GAMES] ?: false,
+            fallbackBlockUnknownSim = prefs[Keys.FALLBACK_BLOCK_UNKNOWN_SIM] ?: false,
+            blockedCallCount = (prefs[Keys.BLOCKED_CALL_COUNT] ?: 0).coerceAtLeast(0),
         )
     }
 
@@ -672,6 +706,39 @@ class HyperShieldPreferences(private val context: Context) {
                 HyperShieldSettingsState.MIN_CHARGING_CAPSULE_TOP_OFFSET_DP,
                 HyperShieldSettingsState.MAX_CHARGING_CAPSULE_TOP_OFFSET_DP,
             )
+        }
+    }
+
+    suspend fun setCallBlockTarget(target: CallBlockTarget) {
+        context.hyperShieldDataStore.edit { prefs ->
+            prefs[Keys.CALL_BLOCK_TARGET] = target.id
+        }
+    }
+
+    suspend fun setAutoBlockCallsInGames(enabled: Boolean) {
+        context.hyperShieldDataStore.edit { prefs ->
+            prefs[Keys.AUTO_BLOCK_CALLS_IN_GAMES] = enabled
+        }
+    }
+
+    suspend fun setFallbackBlockUnknownSim(enabled: Boolean) {
+        context.hyperShieldDataStore.edit { prefs ->
+            prefs[Keys.FALLBACK_BLOCK_UNKNOWN_SIM] = enabled
+        }
+    }
+
+    suspend fun incrementBlockedCallCount(): Int {
+        var nextCount = 0
+        context.hyperShieldDataStore.edit { prefs ->
+            nextCount = ((prefs[Keys.BLOCKED_CALL_COUNT] ?: 0).coerceAtLeast(0)) + 1
+            prefs[Keys.BLOCKED_CALL_COUNT] = nextCount
+        }
+        return nextCount
+    }
+
+    suspend fun resetBlockedCallCount() {
+        context.hyperShieldDataStore.edit { prefs ->
+            prefs[Keys.BLOCKED_CALL_COUNT] = 0
         }
     }
 

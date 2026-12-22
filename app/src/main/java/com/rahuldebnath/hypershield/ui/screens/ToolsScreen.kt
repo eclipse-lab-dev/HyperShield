@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Apps
+import androidx.compose.material.icons.rounded.PhoneDisabled
 import androidx.compose.material.icons.rounded.PrivacyTip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -28,7 +29,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.rahuldebnath.hypershield.data.CallBlockTarget
+import com.rahuldebnath.hypershield.data.HyperShieldSettingsState
 import com.rahuldebnath.hypershield.hardware.AuditedAppEntry
+import com.rahuldebnath.hypershield.hardware.CallBlockerHelper
 import com.rahuldebnath.hypershield.hardware.InstalledAppEntry
 import com.rahuldebnath.hypershield.hardware.RiskLevel
 import com.rahuldebnath.hypershield.ui.components.GlassDetailTopBar
@@ -37,11 +41,13 @@ import com.rahuldebnath.hypershield.ui.components.LiquidGlassCard
 import com.rahuldebnath.hypershield.ui.components.ObsidianInnerSurface
 import com.rahuldebnath.hypershield.ui.components.SectionHeader
 import com.rahuldebnath.hypershield.ui.screens.tools.AppManagerTab
+import com.rahuldebnath.hypershield.ui.screens.tools.CallBlockerDetailScreen
 import com.rahuldebnath.hypershield.ui.screens.tools.PermissionAuditTab
 import com.rahuldebnath.hypershield.ui.theme.HyperAmber
 import com.rahuldebnath.hypershield.ui.theme.HyperCyan
 import com.rahuldebnath.hypershield.ui.theme.HyperEmerald
 import com.rahuldebnath.hypershield.ui.theme.HyperIndigo
+import com.rahuldebnath.hypershield.ui.theme.HyperRed
 import com.rahuldebnath.hypershield.ui.theme.JetBrainsMonoFontFamily
 import com.rahuldebnath.hypershield.ui.theme.TextPrimary
 import com.rahuldebnath.hypershield.ui.theme.TextSecondary
@@ -54,6 +60,7 @@ enum class ToolsSubTab(val label: String) {
 private enum class ToolsDetailScreen {
     PERMISSION_AUDIT,
     APP_MANAGER,
+    CALL_BLOCKER,
 }
 
 @Composable
@@ -70,6 +77,11 @@ fun ToolsScreen(
     onRefreshAudit: () -> Unit,
     onToggleShowSystemApps: (Boolean) -> Unit,
     onRefreshApps: () -> Unit,
+    settings: HyperShieldSettingsState = HyperShieldSettingsState(),
+    onSelectCallBlockTarget: (CallBlockTarget) -> Unit = {},
+    onToggleAutoBlockCallsInGames: (Boolean) -> Unit = {},
+    onToggleFallbackUnknownSim: (Boolean) -> Unit = {},
+    onResetBlockedCallCount: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     var activeDetail by rememberSaveable { mutableStateOf<ToolsDetailScreen?>(null) }
@@ -130,6 +142,18 @@ fun ToolsScreen(
                     modifier = Modifier.weight(1f),
                 )
             }
+            return
+        }
+        ToolsDetailScreen.CALL_BLOCKER -> {
+            CallBlockerDetailScreen(
+                settings = settings,
+                onSelectCallBlockTarget = onSelectCallBlockTarget,
+                onToggleAutoBlockInGames = onToggleAutoBlockCallsInGames,
+                onToggleFallbackUnknownSim = onToggleFallbackUnknownSim,
+                onResetBlockedCallCount = onResetBlockedCallCount,
+                onBack = { activeDetail = null },
+                modifier = modifier,
+            )
             return
         }
         null -> Unit
@@ -243,6 +267,32 @@ fun ToolsScreen(
                 },
                 modifier = Modifier.testTag("tools_tab_apps"),
             )
+        }
+
+        if (CallBlockerHelper.isSupported()) {
+            item {
+                val callBadgeText = when {
+                    settings.callBlockTarget != CallBlockTarget.OFF -> settings.callBlockTarget.shortLabel
+                    settings.autoBlockCallsInGames -> "Auto"
+                    else -> "Off"
+                }
+                val callBadgeColor = when {
+                    settings.callBlockTarget == CallBlockTarget.BOTH -> HyperRed
+                    settings.callBlockTarget != CallBlockTarget.OFF -> HyperAmber
+                    settings.autoBlockCallsInGames -> HyperCyan
+                    else -> TextSecondary
+                }
+                GlassOptionCard(
+                    title = "Game Call Blocker",
+                    subtitle = "Zero-root Dual-SIM call screening • ${settings.blockedCallCount} blocked",
+                    icon = Icons.Rounded.PhoneDisabled,
+                    iconAccent = if (settings.callBlockTarget != CallBlockTarget.OFF) HyperRed else HyperCyan,
+                    statusBadgeText = callBadgeText,
+                    statusBadgeColor = callBadgeColor,
+                    onClick = { activeDetail = ToolsDetailScreen.CALL_BLOCKER },
+                    modifier = Modifier.testTag("tools_option_call_blocker"),
+                )
+            }
         }
     }
 }

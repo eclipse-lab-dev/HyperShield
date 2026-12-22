@@ -12,8 +12,6 @@ import android.content.res.ColorStateList
 import android.graphics.Color
 import android.graphics.Outline
 import android.graphics.PixelFormat
-import android.graphics.RenderEffect
-import android.graphics.Shader
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.media.AudioManager
@@ -33,7 +31,6 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.ViewOutlineProvider
 import android.view.WindowManager
-import android.view.animation.AccelerateInterpolator
 import android.view.animation.OvershootInterpolator
 import android.view.animation.PathInterpolator
 import android.widget.FrameLayout
@@ -42,10 +39,12 @@ import android.widget.ScrollView
 import android.widget.SeekBar
 import android.widget.TextView
 import android.widget.Toast
+import com.rahuldebnath.hypershield.data.CallBlockTarget
 import com.rahuldebnath.hypershield.data.CrosshairStyle
 import com.rahuldebnath.hypershield.data.FpsOverlayPreset
 import com.rahuldebnath.hypershield.data.HyperShieldSettingsState
 import com.rahuldebnath.hypershield.hardware.AnimationSpeedOption
+import com.rahuldebnath.hypershield.hardware.CallBlockerHelper
 import com.rahuldebnath.hypershield.hardware.DevMultiWindowTweak
 import com.rahuldebnath.hypershield.hardware.DeveloperTweaksHelper
 import com.rahuldebnath.hypershield.hardware.HardwareTelemetry
@@ -102,11 +101,13 @@ data class HudControlState(
     val crosshairOffsetX: Int = 0,
     val crosshairOffsetY: Int = 0,
     val customPrivateDns: String = "",
+    val callBlockTarget: CallBlockTarget = CallBlockTarget.OFF,
 )
 
 interface HudControlCallbacks {
     fun onToggleFpsPillMidGame(enable: Boolean)
     fun onToggleLockHudPosition(locked: Boolean)
+    fun onCycleCallBlockTarget()
     fun onSelectPreset(preset: FpsOverlayPreset)
     fun onPreviewSizeAppearance(widthDp: Int, heightDp: Int, scale: Float, opacity: Float)
     fun onCommitWidthDp(widthDp: Int)
@@ -163,18 +164,29 @@ class HudSidebarController(
     private var panelParams: WindowManager.LayoutParams? = null
     private var bodyScrollView: MaxHeightScrollView? = null
     private var isPanelAdded: Boolean = false
+    private var isPanelOpenState: Boolean = false
     private var isPanelClosing: Boolean = false
+    private var panelAnimGeneration: Int = 0
     private var lastPanelClosedElapsedMs: Long = 0L
     private var activeTab: SidebarTab = SidebarTab.QUICK
     private var isSyncingSliders: Boolean = false
 
-    private var panelMorphAnimator: ValueAnimator? = null
     private var tabIndicatorView: View? = null
     private var tabBarHost: FrameLayout? = null
     private var tabIndicatorAnimator: ValueAnimator? = null
     private var headerTitleView: TextView? = null
     private var inlineStatusCapsuleView: TextView? = null
     private val hideInlineStatusRunnable = Runnable { retractInlineStatusCapsule() }
+    private val deferredRefreshRunnable = Runnable {
+        if (isPanelOpenState) {
+            scheduleBackgroundPanelStateRefresh()
+        }
+    }
+    private val preInflatePanelRunnable = Runnable {
+        if (isHandleAdded && !isPanelAdded) {
+            ensurePanelAttached()
+        }
+    }
 
     // Segmented tab buttons + tab containers
     private val tabButtons = mutableMapOf<SidebarTab, TextView>()
@@ -191,6 +203,7 @@ class HudSidebarController(
     private var panelHeadroomValueView: TextView? = null
     private var fpsPillToggleButton: TextView? = null
     private var lockTouchToggleButton: TextView? = null
+    private var callBlockCycleButton: TextView? = null
     private var dndToggleButton: TextView? = null
     private var brightnessLabelView: TextView? = null
     private var brightnessSeekBar: SeekBar? = null
@@ -241,7 +254,7 @@ class HudSidebarController(
     private var latestTelemetry: HudLiveTelemetry = HudLiveTelemetry()
 
     val isPanelOpen: Boolean
-        get() = isPanelAdded
+        get() = isPanelOpenState
 
     fun updateHandleAppearance(widthDp: Int, heightDp: Int, opacity: Float) {
         handleWidthDp = widthDp.coerceIn(
@@ -309,7 +322,7 @@ class HudSidebarController(
 
     fun updateLiveMetrics(telemetry: HudLiveTelemetry) {
         latestTelemetry = telemetry
-        if (!isPanelAdded) return
+        if (!isPanelOpenState) return
 
         val safeRefresh = telemetry.refreshHz.coerceAtLeast(30)
         val fpsColor = resolveRefreshRelativeColor(telemetry.fps, safeRefresh)
@@ -393,8 +406,6 @@ class HudSidebarController(
                 hrView.visibility = View.GONE
             }
         }
-
-        refreshDndButtonUi()
     }
 
     private fun resolveRefreshRelativeColor(fps: Int, refreshHz: Int): Int {
@@ -471,6 +482,30 @@ class HudSidebarController(
                 btn.text = "Lock Touch: OFF"
                 btn.setTextColor(COLOR_TEXT_SECONDARY)
                 btn.background = roundedChipDrawable(COLOR_INNER_BG, COLOR_BORDER, 11f)
+            }
+        }
+
+        callBlockCycleButton?.let { btn ->
+            if (!CallBlockerHelper.isSupported()) {
+                btn.visibility = View.GONE
+            } else {
+                btn.visibility = View.VISIBLE
+                val target = state.callBlockTarget
+                btn.text = "Call Block: ${target.shortLabel}"
+                when (target) {
+                    CallBlockTarget.OFF -> {
+                        btn.setTextColor(COLOR_TEXT_SECONDARY)
+                        btn.background = roundedChipDrawable(COLOR_INNER_BG, COLOR_BORDER, 11f)
+                    }
+                    CallBlockTarget.SIM_1, CallBlockTarget.SIM_2 -> {
+                        btn.setTextColor(COLOR_AMBER)
+                        btn.background = roundedChipDrawable(Color.parseColor("#2E220D"), COLOR_AMBER, 11f)
+                    }
+                    CallBlockTarget.BOTH -> {
+                        btn.setTextColor(Color.WHITE)
+                        btn.background = roundedChipDrawable(COLOR_RED, COLOR_RED, 11f)
+                    }
+                }
             }
         }
 
@@ -663,6 +698,8 @@ class HudSidebarController(
 
     fun destroy() {
         mainHandler.removeCallbacks(hideInlineStatusRunnable)
+        mainHandler.removeCallbacks(deferredRefreshRunnable)
+        mainHandler.removeCallbacks(preInflatePanelRunnable)
         detachPanelImmediate()
         try {
             devTweaksExecutor.shutdownNow()
@@ -798,6 +835,8 @@ class HudSidebarController(
         try {
             windowManager.addView(container, params)
             isHandleAdded = true
+            mainHandler.removeCallbacks(preInflatePanelRunnable)
+            mainHandler.post(preInflatePanelRunnable)
         } catch (_: Exception) {
             isHandleAdded = false
             handleContainerView = null
@@ -807,37 +846,24 @@ class HudSidebarController(
     }
 
     private fun togglePanel() {
-        if (isPanelAdded) {
+        if (isPanelOpenState) {
             closePanel()
         } else {
             // Avoid reopening right after an outside-touch closed the panel on the handle tap
-            if (SystemClock.elapsedRealtime() - lastPanelClosedElapsedMs < 240L) return
+            if (SystemClock.elapsedRealtime() - lastPanelClosedElapsedMs < 200L) return
             openPanel()
         }
     }
 
-    private fun openPanel() {
-        if (isPanelClosing) {
-            detachPanelImmediate()
-        }
-        if (isPanelAdded) return
-        if (!Settings.canDrawOverlays(context)) return
+    private fun ensurePanelAttached(): FrameLayout? {
+        panelView?.let { if (isPanelAdded) return it }
+        if (!Settings.canDrawOverlays(context)) return null
 
-        activeTab = SidebarTab.QUICK
         val panel = buildHudPanelView()
-        var windowFlags = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+        val windowFlags = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
             WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
             WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH or
             WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            try {
-                if (windowManager.isCrossWindowBlurEnabled) {
-                    windowFlags = windowFlags or WindowManager.LayoutParams.FLAG_BLUR_BEHIND
-                }
-            } catch (_: Throwable) {
-                // Cross-window blur check unsupported on device
-            }
-        }
 
         val params = WindowManager.LayoutParams(
             dpToPx(296f),
@@ -853,106 +879,133 @@ class HudSidebarController(
                 layoutInDisplayCutoutMode =
                     WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
             }
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                try {
-                    if ((windowFlags and WindowManager.LayoutParams.FLAG_BLUR_BEHIND) != 0) {
-                        blurBehindRadius = dpToPx(20f)
-                    }
-                } catch (_: Throwable) {
-                    // Safely ignore if OEM restricts blurBehindRadius
-                }
-            }
         }
 
+        panel.visibility = View.GONE
         panel.alpha = 0f
-        panel.scaleX = 0.78f
-        panel.scaleY = 0.78f
-        panel.translationX = -dpToPx(18f).toFloat()
-
+        panel.translationX = 0f
         panelView = panel
         panelParams = params
-        try {
+
+        return try {
             windowManager.addView(panel, params)
             isPanelAdded = true
-            isPanelClosing = false
-            onPanelOpenChanged(true)
-            syncControlState()
-            refreshDevMultiWindowUi()
-            updateLiveMetrics(latestTelemetry)
-
-            panel.post {
-                if (!isPanelAdded || panelView !== panel) return@post
-                positionTabIndicator(activeTab, animate = false)
-                panel.pivotX = 0f
-                panel.pivotY = (panel.height * 0.5f).coerceAtLeast(dpToPx(120f).toFloat())
-                panelMorphAnimator?.cancel()
-                val startTx = -dpToPx(18f).toFloat()
-                val startRadius = dpToPx(28f).toFloat()
-                val endRadius = dpToPx(24f).toFloat()
-                panelMorphAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
-                    duration = 280L
-                    interpolator = OvershootInterpolator(1.1f)
-                    addUpdateListener { anim ->
-                        val f = anim.animatedValue as Float
-                        panel.alpha = f.coerceIn(0f, 1f)
-                        val s = 0.78f + (0.22f * f)
-                        panel.scaleX = s
-                        panel.scaleY = s
-                        panel.translationX = startTx * (1f - f)
-                        panelBackgroundDrawable?.cornerRadius = startRadius + ((endRadius - startRadius) * f)
-                    }
-                    start()
-                }
-            }
+            panel
         } catch (_: Exception) {
             isPanelAdded = false
-            isPanelClosing = false
             panelView = null
+            panelParams = null
+            null
         }
     }
 
-    fun closePanel() {
-        if (!isPanelAdded || isPanelClosing) return
-        val panel = panelView
-        if (panel == null) {
-            detachPanelImmediate()
-            return
-        }
-        isPanelClosing = true
-        panelMorphAnimator?.cancel()
-        panel.pivotX = 0f
-        panel.pivotY = (panel.height * 0.5f).coerceAtLeast(dpToPx(120f).toFloat())
-        val startScaleX = panel.scaleX
-        val startAlpha = panel.alpha
-        val endTx = -dpToPx(14f).toFloat()
-        panelMorphAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
-            duration = 195L
-            interpolator = AccelerateInterpolator()
-            addUpdateListener { anim ->
-                val f = anim.animatedValue as Float
-                panel.alpha = (startAlpha * (1f - f)).coerceIn(0f, 1f)
-                val s = startScaleX + ((0.80f - startScaleX) * f)
-                panel.scaleX = s
-                panel.scaleY = s
-                panel.translationX = endTx * f
-            }
-            addListener(object : AnimatorListenerAdapter() {
+    private fun openPanel() {
+        if (isPanelOpenState) return
+        val panel = ensurePanelAttached() ?: return
+
+        mainHandler.removeCallbacks(deferredRefreshRunnable)
+        val gen = ++panelAnimGeneration
+        isPanelOpenState = true
+        isPanelClosing = false
+
+        // Always start from cached control state & cached telemetry (zero IPC on open frame)
+        syncControlState()
+        updateLiveMetrics(latestTelemetry)
+
+        val slideWidthPx = (panel.width.takeIf { it > 0 } ?: dpToPx(296f)).toFloat() + dpToPx(12f).toFloat()
+        panel.animate().cancel()
+        panel.visibility = View.VISIBLE
+        panel.alpha = 0f
+        panel.translationX = -slideWidthPx
+        panel.setLayerType(View.LAYER_TYPE_HARDWARE, null)
+
+        panel.animate()
+            .translationX(0f)
+            .alpha(1f)
+            .setDuration(PANEL_ANIM_DURATION_MS)
+            .setInterpolator(SLIDE_INTERPOLATOR)
+            .setListener(object : AnimatorListenerAdapter() {
                 override fun onAnimationEnd(animation: Animator) {
-                    if (isPanelClosing) {
-                        detachPanelImmediate()
+                    if (gen == panelAnimGeneration) {
+                        panel.setLayerType(View.LAYER_TYPE_NONE, null)
+                    }
+                }
+
+                override fun onAnimationCancel(animation: Animator) {
+                    if (gen == panelAnimGeneration) {
+                        panel.setLayerType(View.LAYER_TYPE_NONE, null)
                     }
                 }
             })
-            start()
+            .start()
+
+        panel.post {
+            if (isPanelOpenState && panelView === panel) {
+                positionTabIndicator(activeTab, animate = false)
+            }
         }
+
+        onPanelOpenChanged(true)
+
+        // Defer all live system/telemetry queries until after the 190ms slide-in completes
+        mainHandler.postDelayed(deferredRefreshRunnable, DEFERRED_REFRESH_DELAY_MS)
+    }
+
+    fun closePanel() {
+        if (!isPanelOpenState && !isPanelClosing) return
+        val panel = panelView
+        if (panel == null || !isPanelAdded) {
+            isPanelOpenState = false
+            isPanelClosing = false
+            return
+        }
+        mainHandler.removeCallbacks(deferredRefreshRunnable)
+        mainHandler.removeCallbacks(hideInlineStatusRunnable)
+        tabIndicatorAnimator?.cancel()
+        val gen = ++panelAnimGeneration
+        isPanelOpenState = false
+        isPanelClosing = true
+        lastPanelClosedElapsedMs = SystemClock.elapsedRealtime()
+
+        val slideWidthPx = (panel.width.takeIf { it > 0 } ?: dpToPx(296f)).toFloat() + dpToPx(12f).toFloat()
+        panel.animate().cancel()
+        panel.setLayerType(View.LAYER_TYPE_HARDWARE, null)
+        panel.animate()
+            .translationX(-slideWidthPx)
+            .alpha(0f)
+            .setDuration(PANEL_ANIM_DURATION_MS)
+            .setInterpolator(SLIDE_INTERPOLATOR)
+            .setListener(object : AnimatorListenerAdapter() {
+                override fun onAnimationEnd(animation: Animator) {
+                    if (gen == panelAnimGeneration) {
+                        panel.setLayerType(View.LAYER_TYPE_NONE, null)
+                        panel.visibility = View.GONE
+                        panel.translationX = 0f
+                        isPanelClosing = false
+                        onPanelOpenChanged(false)
+                    }
+                }
+
+                override fun onAnimationCancel(animation: Animator) {
+                    if (gen == panelAnimGeneration) {
+                        panel.setLayerType(View.LAYER_TYPE_NONE, null)
+                    }
+                }
+            })
+            .start()
     }
 
     private fun detachPanelImmediate() {
         mainHandler.removeCallbacks(hideInlineStatusRunnable)
-        panelMorphAnimator?.cancel()
-        panelMorphAnimator = null
+        mainHandler.removeCallbacks(deferredRefreshRunnable)
+        mainHandler.removeCallbacks(preInflatePanelRunnable)
+        panelAnimGeneration++
+        panelView?.animate()?.setListener(null)?.cancel()
+        panelView?.setLayerType(View.LAYER_TYPE_NONE, null)
         tabIndicatorAnimator?.cancel()
         tabIndicatorAnimator = null
+        val wasOpen = isPanelOpenState
+        isPanelOpenState = false
         isPanelClosing = false
 
         if (!isPanelAdded && panelView == null) return
@@ -994,6 +1047,7 @@ class HudSidebarController(
         panelHeadroomValueView = null
         fpsPillToggleButton = null
         lockTouchToggleButton = null
+        callBlockCycleButton = null
         dndToggleButton = null
         brightnessLabelView = null
         brightnessSeekBar = null
@@ -1021,7 +1075,9 @@ class HudSidebarController(
         crosshairOpacityLabel = null
         crosshairOpacitySeekBar = null
         crosshairOffsetLabel = null
-        onPanelOpenChanged(false)
+        if (wasOpen) {
+            onPanelOpenChanged(false)
+        }
     }
 
     private fun buildHudPanelView(): FrameLayout {
@@ -1038,13 +1094,11 @@ class HudSidebarController(
         privateDnsButtons.clear()
 
         val radiusPx = dpToPx(24f).toFloat()
-        val bgDrawable = GradientDrawable(
-            GradientDrawable.Orientation.TOP_BOTTOM,
-            intArrayOf(COLOR_PANEL_BG_TOP, COLOR_PANEL_BG_BOTTOM),
-        ).apply {
+        val bgDrawable = GradientDrawable().apply {
             shape = GradientDrawable.RECTANGLE
             cornerRadius = radiusPx
-            setStroke(dpToPx(1.1f), COLOR_CYAN_BORDER)
+            setColor(COLOR_PANEL_BG)
+            setStroke(dpToPx(1f), COLOR_PANEL_BORDER)
         }
         panelBackgroundDrawable = bgDrawable
 
@@ -1056,9 +1110,9 @@ class HudSidebarController(
                 }
             }
             background = bgDrawable
-            elevation = dpToPx(10f).toFloat()
+            elevation = dpToPx(6f).toFloat()
             setOnTouchListener { _, event ->
-                if (event.action == MotionEvent.ACTION_OUTSIDE) {
+                if (isPanelOpenState && event.action == MotionEvent.ACTION_OUTSIDE) {
                     closePanel()
                     true
                 } else {
@@ -1066,64 +1120,6 @@ class HudSidebarController(
                 }
             }
         }
-
-        // Underlying blurred ambient glow layer (never applied to the foreground UI column)
-        val ambientGlowLayer = FrameLayout(context).apply {
-            layoutParams = FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.MATCH_PARENT,
-                FrameLayout.LayoutParams.MATCH_PARENT,
-            )
-            val topRightOrb = View(context).apply {
-                background = GradientDrawable().apply {
-                    shape = GradientDrawable.OVAL
-                    gradientType = GradientDrawable.RADIAL_GRADIENT
-                    gradientRadius = dpToPx(110f).toFloat()
-                    colors = intArrayOf(
-                        Color.parseColor("#304B7BFF"),
-                        Color.TRANSPARENT,
-                    )
-                }
-                layoutParams = FrameLayout.LayoutParams(
-                    dpToPx(190f),
-                    dpToPx(190f),
-                    Gravity.TOP or Gravity.END,
-                ).apply {
-                    topMargin = -dpToPx(50f)
-                    marginEnd = -dpToPx(45f)
-                }
-            }
-            val bottomLeftOrb = View(context).apply {
-                background = GradientDrawable().apply {
-                    shape = GradientDrawable.OVAL
-                    gradientType = GradientDrawable.RADIAL_GRADIENT
-                    gradientRadius = dpToPx(110f).toFloat()
-                    colors = intArrayOf(
-                        Color.parseColor("#292CE5C6"),
-                        Color.TRANSPARENT,
-                    )
-                }
-                layoutParams = FrameLayout.LayoutParams(
-                    dpToPx(180f),
-                    dpToPx(180f),
-                    Gravity.BOTTOM or Gravity.START,
-                ).apply {
-                    bottomMargin = -dpToPx(45f)
-                    marginStart = -dpToPx(45f)
-                }
-            }
-            addView(topRightOrb)
-            addView(bottomLeftOrb)
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                try {
-                    setRenderEffect(
-                        RenderEffect.createBlurEffect(26f, 26f, Shader.TileMode.CLAMP),
-                    )
-                } catch (_: Throwable) {
-                    // Safe fallback to unblurred radial gradient
-                }
-            }
-        }
-        frameRoot.addView(ambientGlowLayer)
 
         val root = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
@@ -1633,7 +1629,7 @@ class HudSidebarController(
             }
         }
         dndToggleButton = dndBtn
-        refreshDndButtonUi()
+        btnDndInitUi(dndBtn)
 
         val trimBtn = TextView(context).apply {
             text = "Trim RAM"
@@ -1662,20 +1658,37 @@ class HudSidebarController(
         actionRow.addView(trimBtn)
         container.addView(actionRow)
 
+        if (CallBlockerHelper.isSupported()) {
+            container.addView(verticalSpacer(6f))
+            val callBlockBtn = buildPillActionButton(
+                text = "Call Block: OFF",
+                onClick = {
+                    val next = controlStateProvider().callBlockTarget.next()
+                    callbacks?.onCycleCallBlockTarget()
+                    val accent = when (next) {
+                        CallBlockTarget.OFF -> COLOR_TEXT_SECONDARY
+                        CallBlockTarget.SIM_1, CallBlockTarget.SIM_2 -> COLOR_AMBER
+                        CallBlockTarget.BOTH -> COLOR_RED
+                    }
+                    announceInlineStatus("Call: ${next.shortLabel}", accent)
+                },
+            )
+            callBlockCycleButton = callBlockBtn
+            container.addView(callBlockBtn)
+        }
+
         container.addView(verticalSpacer(10f))
 
         // Brightness + Media Volume Card
         val slidersCard = buildInnerCard()
 
-        // Brightness Slider
-        val initialBrightRaw = readCurrentBrightnessRaw()
-        val initialBrightPct = ((initialBrightRaw / 255f) * 100f).roundToInt().coerceIn(4, 100)
-        val (brightHeader, brightValTv) = buildSliderHeader("Brightness", "$initialBrightPct%")
+        // Brightness Slider (populated asynchronously after open animation finishes)
+        val (brightHeader, brightValTv) = buildSliderHeader("Brightness", "--%")
         brightnessLabelView = brightValTv
 
         val brightSeek = styledSeekBar(
             maxVal = BRIGHTNESS_MAX_RAW - BRIGHTNESS_MIN_RAW,
-            initialVal = (initialBrightRaw - BRIGHTNESS_MIN_RAW).coerceIn(0, BRIGHTNESS_MAX_RAW - BRIGHTNESS_MIN_RAW),
+            initialVal = 128 - BRIGHTNESS_MIN_RAW,
         ).apply {
             setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
                 private var promptedPermission = false
@@ -1713,18 +1726,17 @@ class HudSidebarController(
         slidersCard.addView(brightSeek)
         slidersCard.addView(verticalSpacer(6f))
 
-        // Media Volume Slider (AudioManager.STREAM_MUSIC)
+        // Media Volume Slider (populated asynchronously after open animation finishes)
         val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
-        val maxVol = (audioManager?.getStreamMaxVolume(AudioManager.STREAM_MUSIC) ?: 15).coerceAtLeast(1)
-        val curVol = (audioManager?.getStreamVolume(AudioManager.STREAM_MUSIC) ?: 0).coerceIn(0, maxVol)
-        val initialVolPct = ((curVol.toFloat() / maxVol.toFloat()) * 100f).roundToInt()
-        val (volHeader, volValTv) = buildSliderHeader("Media Volume", "$initialVolPct%")
+        val maxVol = 15
+        val (volHeader, volValTv) = buildSliderHeader("Media Volume", "--%")
         volumeLabelView = volValTv
 
-        val volSeek = styledSeekBar(maxVal = maxVol, initialVal = curVol).apply {
+        val volSeek = styledSeekBar(maxVal = maxVol, initialVal = 0).apply {
             setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
                 override fun onProgressChanged(sb: SeekBar?, progress: Int, fromUser: Boolean) {
-                    val pct = ((progress.toFloat() / maxVol.toFloat()) * 100f).roundToInt()
+                    val effectiveMax = (sb?.max ?: maxVol).coerceAtLeast(1)
+                    val pct = ((progress.toFloat() / effectiveMax.toFloat()) * 100f).roundToInt()
                     volumeLabelView?.text = "$pct%"
                     if (fromUser) {
                         try {
@@ -2028,12 +2040,98 @@ class HudSidebarController(
         devChevronView?.text = if (isDevSectionExpanded) "▾" else "▸"
     }
 
+    private fun btnDndInitUi(btn: TextView) {
+        btn.text = "DND: OFF"
+        btn.setTextColor(COLOR_TEXT_PRIMARY)
+        btn.background = roundedChipDrawable(COLOR_INNER_BG, COLOR_BORDER, 11f)
+    }
+
+    private fun scheduleBackgroundPanelStateRefresh() {
+        try {
+            devTweaksExecutor.execute {
+                val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+                val hasDndAccess = nm?.isNotificationPolicyAccessGranted == true
+                val isDndOn = hasDndAccess && nm?.currentInterruptionFilter != NotificationManager.INTERRUPTION_FILTER_ALL
+
+                val brightRaw = readCurrentBrightnessRaw()
+                val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+                val maxVol = (audioManager?.getStreamMaxVolume(AudioManager.STREAM_MUSIC) ?: 15).coerceAtLeast(1)
+                val curVol = (audioManager?.getStreamVolume(AudioManager.STREAM_MUSIC) ?: 0).coerceIn(0, maxVol)
+
+                val isDevModeOn = DeveloperTweaksHelper.isDeveloperModeEnabled(context)
+                val hasDirect = DeveloperTweaksHelper.hasWriteSecureSettings(context)
+                val isShizukuOn = DeveloperTweaksHelper.isShizukuConnected()
+                val activeAnim = DeveloperTweaksHelper.getCurrentAnimationSpeed(context)
+                val activeHzLock = DeveloperTweaksHelper.getCurrentRefreshRateLock(context)
+                val activeDns = DeveloperTweaksHelper.getCurrentPrivateDnsPreset(context)
+                val tweakStates = if (isDevModeOn) {
+                    DevMultiWindowTweak.entries.associateWith { DeveloperTweaksHelper.isTweakEnabled(context, it) }
+                } else {
+                    emptyMap()
+                }
+
+                mainHandler.post {
+                    if (!isPanelOpenState) return@post
+                    applyDndButtonState(hasDndAccess, isDndOn)
+
+                    val brightPct = ((brightRaw / 255f) * 100f).roundToInt().coerceIn(4, 100)
+                    brightnessLabelView?.text = "$brightPct%"
+                    brightnessSeekBar?.progress = (brightRaw - BRIGHTNESS_MIN_RAW)
+                        .coerceIn(0, BRIGHTNESS_MAX_RAW - BRIGHTNESS_MIN_RAW)
+
+                    val volPct = ((curVol.toFloat() / maxVol.toFloat()) * 100f).roundToInt()
+                    volumeLabelView?.text = "$volPct%"
+                    volumeSeekBar?.max = maxVol
+                    volumeSeekBar?.progress = curVol
+
+                    applyDevMultiWindowSnapshot(
+                        isDevModeOn = isDevModeOn,
+                        hasDirect = hasDirect,
+                        isShizukuOn = isShizukuOn,
+                        activeAnim = activeAnim,
+                        activeHzLock = activeHzLock,
+                        activeDns = activeDns,
+                        tweakStates = tweakStates,
+                    )
+                }
+            }
+        } catch (_: Exception) {
+            // Executor shut down
+        }
+    }
+
     private fun refreshDevMultiWindowUi() {
         if (!isPanelAdded) return
         val isDevModeOn = DeveloperTweaksHelper.isDeveloperModeEnabled(context)
         val hasDirect = DeveloperTweaksHelper.hasWriteSecureSettings(context)
         val isShizukuOn = DeveloperTweaksHelper.isShizukuConnected()
+        val activeAnim = DeveloperTweaksHelper.getCurrentAnimationSpeed(context)
+        val activeHzLock = DeveloperTweaksHelper.getCurrentRefreshRateLock(context)
+        val activeDns = DeveloperTweaksHelper.getCurrentPrivateDnsPreset(context)
+        applyDevMultiWindowSnapshot(
+            isDevModeOn = isDevModeOn,
+            hasDirect = hasDirect,
+            isShizukuOn = isShizukuOn,
+            activeAnim = activeAnim,
+            activeHzLock = activeHzLock,
+            activeDns = activeDns,
+            tweakStates = if (isDevModeOn) {
+                DevMultiWindowTweak.entries.associateWith { DeveloperTweaksHelper.isTweakEnabled(context, it) }
+            } else {
+                emptyMap()
+            },
+        )
+    }
 
+    private fun applyDevMultiWindowSnapshot(
+        isDevModeOn: Boolean,
+        hasDirect: Boolean,
+        isShizukuOn: Boolean,
+        activeAnim: AnimationSpeedOption,
+        activeHzLock: RefreshRateLockOption,
+        activeDns: PrivateDnsPreset,
+        tweakStates: Map<DevMultiWindowTweak, Boolean>,
+    ) {
         devStatusChipView?.let { chip ->
             when {
                 hasDirect -> {
@@ -2059,8 +2157,6 @@ class HudSidebarController(
             }
         }
 
-        // Sync live Animation Speed pills
-        val activeAnim = DeveloperTweaksHelper.getCurrentAnimationSpeed(context)
         animSpeedButtons.forEach { (option, pill) ->
             val selected = option == activeAnim
             pill.setTextColor(if (selected) COLOR_DARK_ON_ACCENT else COLOR_TEXT_SECONDARY)
@@ -2071,8 +2167,6 @@ class HudSidebarController(
             }
         }
 
-        // Sync live Refresh Rate Lock pills
-        val activeHzLock = DeveloperTweaksHelper.getCurrentRefreshRateLock(context)
         refreshLockButtons.forEach { (option, pill) ->
             val selected = option == activeHzLock
             pill.setTextColor(if (selected) COLOR_DARK_ON_ACCENT else COLOR_TEXT_SECONDARY)
@@ -2083,8 +2177,6 @@ class HudSidebarController(
             }
         }
 
-        // Sync live Private DNS pills
-        val activeDns = DeveloperTweaksHelper.getCurrentPrivateDnsPreset(context)
         privateDnsButtons.forEach { (preset, pill) ->
             val selected = preset == activeDns
             pill.setTextColor(if (selected) COLOR_DARK_ON_ACCENT else COLOR_TEXT_SECONDARY)
@@ -2099,7 +2191,7 @@ class HudSidebarController(
             devEnabledContainer?.visibility = View.VISIBLE
             devDisabledContainer?.visibility = View.GONE
             devTweakStatusViews.forEach { (tweak, pill) ->
-                val enabled = DeveloperTweaksHelper.isTweakEnabled(context, tweak)
+                val enabled = tweakStates[tweak] == true
                 if (enabled) {
                     pill.text = "ON"
                     pill.setTextColor(COLOR_DARK_ON_ACCENT)
@@ -3100,11 +3192,14 @@ class HudSidebarController(
     }
 
     private fun refreshDndButtonUi() {
-        val btn = dndToggleButton ?: return
         val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
         val hasAccess = nm?.isNotificationPolicyAccessGranted == true
         val isOn = hasAccess && nm?.currentInterruptionFilter != NotificationManager.INTERRUPTION_FILTER_ALL
+        applyDndButtonState(hasAccess, isOn)
+    }
 
+    private fun applyDndButtonState(hasAccess: Boolean, isOn: Boolean) {
+        val btn = dndToggleButton ?: return
         if (isOn) {
             btn.text = "DND: ON"
             btn.setTextColor(COLOR_AMBER)
@@ -3298,9 +3393,12 @@ class HudSidebarController(
         private const val MIN_TOUCH_HITBOX_HEIGHT_DP = 48f
         private const val BRIGHTNESS_MIN_RAW = 10
         private const val BRIGHTNESS_MAX_RAW = 255
+        private const val PANEL_ANIM_DURATION_MS = 190L
+        private const val DEFERRED_REFRESH_DELAY_MS = 220L
+        private val SLIDE_INTERPOLATOR = PathInterpolator(0.2f, 0.9f, 0.2f, 1f)
 
-        private val COLOR_PANEL_BG_TOP = Color.parseColor("#E3131E3E")
-        private val COLOR_PANEL_BG_BOTTOM = Color.parseColor("#DE080E22")
+        private val COLOR_PANEL_BG = Color.parseColor("#EC0B1228")
+        private val COLOR_PANEL_BORDER = Color.parseColor("#30FFFFFF")
         private val COLOR_CARD_BG = Color.parseColor("#8C141F3F")
         private val COLOR_INNER_BG = Color.parseColor("#990D1631")
         private val COLOR_BORDER = Color.parseColor("#29FFFFFF")

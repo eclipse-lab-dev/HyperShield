@@ -1,6 +1,6 @@
 {
-  "latestVersion": "2.0.4",
-  "latestVersionCode": 29,
-  "releaseNotes": "HyperShield v2.0.4: Balanced Live Charging Capsule split, non-intrusive island priority, real charging speed tiers with peak & max wattage, and green flowing-wave charging bar",
-  "downloadUrl": "https://github.com/eclipse-lab-dev/HyperShield/releases/latest/download/HyperShield-v2.0.4.apk"
+  "latestVersion": "2.0.5",
+  "latestVersionCode": 30,
+  "releaseNotes": "HyperShield v2.0.5: 120fps blur-free pre-attached HUD Sidebar with deferred telemetry refresh, plus zero-root Dual-SIM Game Call Blocker using official CallScreeningService",
+  "downloadUrl": "https://github.com/eclipse-lab-dev/HyperShield/releases/latest/download/HyperShield-v2.0.5.apk"
 }
