@@ -142,6 +142,7 @@ data class HyperShieldSettingsState(
     val autoBlockCallsInGames: Boolean = false,
     val fallbackBlockUnknownSim: Boolean = false,
     val blockedCallCount: Int = 0,
+    val lastCallBlockerEvent: String = "",
 ) {
     val hasAnyOverlayEnabled: Boolean
         get() = fpsAlwaysShow || fpsAutoGamesOnly || sidebarAlwaysShow || sidebarAutoGamesOnly || crosshairEnabled
@@ -265,6 +266,7 @@ class HyperShieldPreferences(private val context: Context) {
         val AUTO_BLOCK_CALLS_IN_GAMES = booleanPreferencesKey("auto_block_calls_in_games")
         val FALLBACK_BLOCK_UNKNOWN_SIM = booleanPreferencesKey("fallback_block_unknown_sim")
         val BLOCKED_CALL_COUNT = intPreferencesKey("blocked_call_count")
+        val LAST_CALL_BLOCKER_EVENT = stringPreferencesKey("last_call_blocker_event")
     }
 
     val settingsFlow: Flow<HyperShieldSettingsState> = context.hyperShieldDataStore.data.map { prefs ->
@@ -412,6 +414,7 @@ class HyperShieldPreferences(private val context: Context) {
             autoBlockCallsInGames = prefs[Keys.AUTO_BLOCK_CALLS_IN_GAMES] ?: false,
             fallbackBlockUnknownSim = prefs[Keys.FALLBACK_BLOCK_UNKNOWN_SIM] ?: false,
             blockedCallCount = (prefs[Keys.BLOCKED_CALL_COUNT] ?: 0).coerceAtLeast(0),
+            lastCallBlockerEvent = prefs[Keys.LAST_CALL_BLOCKER_EVENT].orEmpty(),
         )
     }
 
@@ -739,6 +742,17 @@ class HyperShieldPreferences(private val context: Context) {
     suspend fun resetBlockedCallCount() {
         context.hyperShieldDataStore.edit { prefs ->
             prefs[Keys.BLOCKED_CALL_COUNT] = 0
+            prefs[Keys.LAST_CALL_BLOCKER_EVENT] = ""
+        }
+    }
+
+    suspend fun recordCallBlockerDecision(event: String, incrementBlocked: Boolean) {
+        context.hyperShieldDataStore.edit { prefs ->
+            if (incrementBlocked) {
+                val nextCount = ((prefs[Keys.BLOCKED_CALL_COUNT] ?: 0).coerceAtLeast(0)) + 1
+                prefs[Keys.BLOCKED_CALL_COUNT] = nextCount
+            }
+            prefs[Keys.LAST_CALL_BLOCKER_EVENT] = event
         }
     }
 

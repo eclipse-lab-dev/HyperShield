@@ -1,14 +1,11 @@
 package com.rahuldebnath.hypershield.hardware
 
-import android.app.usage.UsageEvents
-import android.app.usage.UsageStatsManager
-import android.content.Context
 import android.os.Build
+import android.os.SystemClock
 import android.telecom.Call
 import android.telecom.CallScreeningService
 import com.rahuldebnath.hypershield.data.CallBlockTarget
 import com.rahuldebnath.hypershield.data.HyperShieldPreferences
-import com.rahuldebnath.hypershield.gameturbo.FloatingFpsService
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -63,7 +60,7 @@ class HyperShieldCallScreeningService : CallScreeningService() {
 
             val manualTarget = state.callBlockTarget
             val gameActive = if (manualTarget == CallBlockTarget.OFF && state.autoBlockCallsInGames) {
-                isSelectedGameInForeground(appCtx, state.autoFpsGamePackages)
+                CallBlockerHelper.isSelectedGameInForeground(appCtx, state.autoFpsGamePackages)
             } else {
                 false
             }
@@ -76,6 +73,7 @@ class HyperShieldCallScreeningService : CallScreeningService() {
 
             if (effectiveTarget == CallBlockTarget.OFF) {
                 allowCall(callDetails)
+                recordEvent(prefs, "Allowed • Mode OFF", incrementBlocked = false)
                 return@launch
             }
 
@@ -87,25 +85,35 @@ class HyperShieldCallScreeningService : CallScreeningService() {
                 CallBlockTarget.SIM_2 -> simSlot == 1 || (simSlot == null && state.fallbackBlockUnknownSim)
             }
 
+            val simLabel = when (simSlot) {
+                0 -> "SIM 1"
+                1 -> "SIM 2"
+                else -> "Unknown SIM"
+            }
+
             if (shouldBlock) {
+                lastScreenedRejectElapsedMs = SystemClock.elapsedRealtime()
                 val rejectResponse = CallResponse.Builder()
                     .setDisallowCall(true)
                     .setRejectCall(true)
+                    .setSilenceCall(true)
                     .setSkipCallLog(false)
-                    .setSkipNotification(false)
+                    .setSkipNotification(true)
                     .build()
                 try {
                     respondToCall(callDetails, rejectResponse)
                 } catch (_: Throwable) {
                     // Safely ignore if telecom tore down the call early
                 }
-                try {
-                    prefs.incrementBlockedCallCount()
-                } catch (_: Throwable) {
-                    // Non-fatal counter update failure
+                val reason = when {
+                    gameActive && manualTarget == CallBlockTarget.OFF -> "Blocked • Game Mode"
+                    effectiveTarget == CallBlockTarget.BOTH && simSlot == null -> "Blocked • Both SIMs"
+                    else -> "Blocked • $simLabel"
                 }
+                recordEvent(prefs, reason, incrementBlocked = true)
             } else {
                 allowCall(callDetails)
+                recordEvent(prefs, "Allowed • $simLabel", incrementBlocked = false)
             }
         }
     }
@@ -121,42 +129,25 @@ class HyperShieldCallScreeningService : CallScreeningService() {
         }
     }
 
-    private fun isSelectedGameInForeground(context: Context, selectedPackages: Set<String>): Boolean {
-        if (selectedPackages.isEmpty()) return false
-
-        // Fast path: live state maintained by FloatingFpsService while active
-        val serviceActivePkg = FloatingFpsService.activeGamePackage
-        if (serviceActivePkg != null && serviceActivePkg in selectedPackages) {
-            return true
-        }
-
-        // Fallback: UsageStatsManager query when the overlay service is stopped
-        if (!HardwareTelemetry.hasUsageStatsPermission(context)) return false
-        return try {
-            val usm = context.getSystemService(Context.USAGE_STATS_SERVICE) as? UsageStatsManager
-                ?: return false
-            val now = System.currentTimeMillis()
-            val events = usm.queryEvents(now - 60_000L, now)
-            val event = UsageEvents.Event()
-            var latestPkg: String? = null
-            var latestTs = 0L
-            while (events.hasNextEvent()) {
-                events.getNextEvent(event)
-                val isForegroundEvent = event.eventType == UsageEvents.Event.ACTIVITY_RESUMED ||
-                    event.eventType == UsageEvents.Event.MOVE_TO_FOREGROUND
-                if (isForegroundEvent && event.timeStamp >= latestTs) {
-                    latestTs = event.timeStamp
-                    latestPkg = event.packageName
-                }
-            }
-            latestPkg != null && latestPkg in selectedPackages
+    private suspend fun recordEvent(
+        prefs: HyperShieldPreferences,
+        event: String,
+        incrementBlocked: Boolean,
+    ) {
+        try {
+            prefs.recordCallBlockerDecision(event = event, incrementBlocked = incrementBlocked)
         } catch (_: Throwable) {
-            false
+            // Non-fatal event logging failure
         }
     }
 
     override fun onDestroy() {
         serviceScope.cancel()
         super.onDestroy()
+    }
+
+    companion object {
+        @Volatile
+        var lastScreenedRejectElapsedMs: Long = 0L
     }
 }

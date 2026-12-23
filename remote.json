@@ -1,6 +1,6 @@
 {
-  "latestVersion": "2.0.5",
-  "latestVersionCode": 30,
-  "releaseNotes": "HyperShield v2.0.5: 120fps blur-free pre-attached HUD Sidebar with deferred telemetry refresh, plus zero-root Dual-SIM Game Call Blocker using official CallScreeningService",
-  "downloadUrl": "https://github.com/eclipse-lab-dev/HyperShield/releases/latest/download/HyperShield-v2.0.5.apk"
+  "latestVersion": "2.0.6",
+  "latestVersionCode": 31,
+  "releaseNotes": "HyperShield v2.0.6: Upgraded Dual-SIM Game Call Blocker to block saved contacts and unknown numbers with backup reject, SIM slot fallback matching, last event status, and fixed HyperOS SIM Settings launch",
+  "downloadUrl": "https://github.com/eclipse-lab-dev/HyperShield/releases/latest/download/HyperShield-v2.0.6.apk"
 }

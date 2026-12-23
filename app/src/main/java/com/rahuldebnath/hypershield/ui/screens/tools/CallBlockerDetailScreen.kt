@@ -22,10 +22,14 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Block
+import androidx.compose.material.icons.rounded.Contacts
+import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.PhoneDisabled
+import androidx.compose.material.icons.rounded.PhoneInTalk
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.SimCard
 import androidx.compose.material.icons.rounded.VerifiedUser
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -44,6 +48,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -88,7 +93,9 @@ fun CallBlockerDetailScreen(
     val isSupported = remember { CallBlockerHelper.isSupported() }
 
     var isRoleHeld by remember(context) { mutableStateOf(CallBlockerHelper.isCallScreeningRoleHeld(context)) }
+    var hasContactsPermission by remember(context) { mutableStateOf(CallBlockerHelper.hasReadContactsPermission(context)) }
     var hasPhonePermission by remember(context) { mutableStateOf(CallBlockerHelper.hasReadPhoneStatePermission(context)) }
+    var hasAnswerPermission by remember(context) { mutableStateOf(CallBlockerHelper.hasAnswerPhoneCallsPermission(context)) }
     var simLabels by remember(context, hasPhonePermission) {
         mutableStateOf(CallBlockerHelper.getActiveSimLabels(context))
     }
@@ -97,9 +104,11 @@ fun CallBlockerDetailScreen(
 
     fun refreshState() {
         isRoleHeld = CallBlockerHelper.isCallScreeningRoleHeld(context)
-        val granted = CallBlockerHelper.hasReadPhoneStatePermission(context)
-        hasPhonePermission = granted
-        simLabels = if (granted) CallBlockerHelper.getActiveSimLabels(context) else emptyList()
+        hasContactsPermission = CallBlockerHelper.hasReadContactsPermission(context)
+        val phoneGranted = CallBlockerHelper.hasReadPhoneStatePermission(context)
+        hasPhonePermission = phoneGranted
+        hasAnswerPermission = CallBlockerHelper.hasAnswerPhoneCallsPermission(context)
+        simLabels = if (phoneGranted) CallBlockerHelper.getActiveSimLabels(context) else emptyList()
     }
 
     DisposableEffect(lifecycleOwner, context) {
@@ -125,21 +134,50 @@ fun CallBlockerDetailScreen(
         }
     }
 
-    val phonePermissionLauncher = rememberLauncherForActivityResult(
+    val contactsPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission(),
     ) { granted ->
-        hasPhonePermission = granted
-        simLabels = if (granted) CallBlockerHelper.getActiveSimLabels(context) else emptyList()
-        val pending = pendingSimTarget
-        pendingSimTarget = null
-        if (granted && pending != null) {
-            onSelectCallBlockTarget(pending)
-            statusMessage = "Phone state granted. ${pending.label} blocking armed."
-        } else if (!granted && pending != null) {
-            statusMessage = "Phone state permission is needed to detect individual SIM slots. You can still block Both SIMs."
+        refreshState()
+        statusMessage = if (granted) {
+            "Contacts access granted. Incoming calls from saved contacts can now be blocked."
+        } else {
+            "Contacts access denied. Android may skip call screening for saved contacts."
         }
     }
 
+    val phonePermissionsLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestMultiplePermissions(),
+    ) { results ->
+        val phoneGranted = results[Manifest.permission.READ_PHONE_STATE] == true ||
+            CallBlockerHelper.hasReadPhoneStatePermission(context)
+        val answerGranted = results[Manifest.permission.ANSWER_PHONE_CALLS] == true ||
+            CallBlockerHelper.hasAnswerPhoneCallsPermission(context)
+        refreshState()
+        val pending = pendingSimTarget
+        pendingSimTarget = null
+        statusMessage = when {
+            phoneGranted && answerGranted && pending != null -> {
+                onSelectCallBlockTarget(pending)
+                "Phone & Call Reject granted. ${pending.label} blocking armed."
+            }
+            phoneGranted && pending != null -> {
+                onSelectCallBlockTarget(pending)
+                "Phone state granted for ${pending.label}. Grant Call Reject for backup rejection."
+            }
+            phoneGranted && answerGranted -> {
+                "Phone & Call Reject permissions granted."
+            }
+            phoneGranted -> {
+                "Phone state granted. Grant Call Reject to enable instant backup reject."
+            }
+            else -> {
+                "Phone state permission is needed to detect SIM slots. You can still block Both SIMs."
+            }
+        }
+    }
+
+    val allPhonePermsGranted = hasPhonePermission && hasAnswerPermission
+    val allRequiredReady = isRoleHeld && hasContactsPermission && allPhonePermsGranted
     val sim1Label = simLabels.firstOrNull { it.slotIndex == 0 }?.displayLabel ?: "SIM 1"
     val sim2Label = simLabels.firstOrNull { it.slotIndex == 1 }?.displayLabel ?: "SIM 2"
     val armedGamesCount = settings.autoFpsGamePackages.size
@@ -207,10 +245,10 @@ fun CallBlockerDetailScreen(
                 }
             }
 
-            // 1. Official Call Screening Role Card
+            // 1. Permissions Setup Card (Role, Contacts, Phone & Call Reject)
             item {
                 LiquidGlassCard(
-                    accentGlowColor = if (isRoleHeld) HyperEmerald else HyperAmber,
+                    accentGlowColor = if (allRequiredReady) HyperEmerald else HyperAmber,
                     contentPadding = 18.dp,
                 ) {
                     Row(
@@ -218,69 +256,94 @@ fun CallBlockerDetailScreen(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween,
                     ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            modifier = Modifier.weight(1f),
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.VerifiedUser,
-                                contentDescription = "Call Screening Role",
-                                tint = if (isRoleHeld) HyperEmerald else HyperAmber,
-                                modifier = Modifier.size(24.dp),
-                            )
-                            Column {
-                                Text(
-                                    text = "Call Screening Role",
-                                    style = MaterialTheme.typography.titleMedium,
-                                    color = TextPrimary,
-                                    fontWeight = FontWeight.Bold,
-                                )
-                                Text(
-                                    text = if (isRoleHeld) {
-                                        "Active via official Android role (no root)"
-                                    } else {
-                                        "Grant once to enable automatic & manual blocking"
-                                    },
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = TextSecondary,
-                                )
-                            }
-                        }
-                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = "Blocking Permissions",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = TextPrimary,
+                            fontWeight = FontWeight.Bold,
+                        )
                         StatusPill(
-                            text = if (isRoleHeld) "ACTIVE" else "NEEDED",
-                            accentColor = if (isRoleHeld) HyperEmerald else HyperAmber,
+                            text = if (allRequiredReady) "READY" else "SETUP",
+                            accentColor = if (allRequiredReady) HyperEmerald else HyperAmber,
                         )
                     }
 
-                    if (!isRoleHeld) {
-                        Spacer(modifier = Modifier.height(14.dp))
-                        HyperGradientButton(
-                            onClick = {
-                                val intent = CallBlockerHelper.createRequestRoleIntent(context)
-                                if (intent != null) {
-                                    try {
-                                        roleLauncher.launch(intent)
-                                    } catch (_: Exception) {
-                                        statusMessage = "Unable to open the Call Screening role prompt on this device."
-                                    }
-                                } else {
-                                    statusMessage = "Call Screening role is unavailable on this device."
+                    Spacer(modifier = Modifier.height(14.dp))
+
+                    PermissionChecklistRow(
+                        icon = Icons.Rounded.VerifiedUser,
+                        title = "Call Screening Role",
+                        subtitle = if (isRoleHeld) {
+                            "Active via official Android role (no root)"
+                        } else {
+                            "Grant once to enable automatic & manual blocking"
+                        },
+                        isGranted = isRoleHeld,
+                        buttonText = "Enable Call Screening Role",
+                        testTag = "call_blocker_grant_role_button",
+                        useGradientPrimary = true,
+                        onGrantClick = {
+                            val intent = CallBlockerHelper.createRequestRoleIntent(context)
+                            if (intent != null) {
+                                try {
+                                    roleLauncher.launch(intent)
+                                } catch (_: Exception) {
+                                    statusMessage = "Unable to open the Call Screening role prompt on this device."
                                 }
-                            },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("call_blocker_grant_role_button"),
-                        ) {
-                            Text(
-                                text = "Enable Call Screening Role",
-                                style = MaterialTheme.typography.labelLarge,
-                                color = TextOnAccent,
-                                fontWeight = FontWeight.Bold,
-                            )
-                        }
-                    }
+                            } else {
+                                statusMessage = "Call Screening role is unavailable on this device."
+                            }
+                        },
+                    )
+
+                    HorizontalDivider(
+                        modifier = Modifier.padding(vertical = 12.dp),
+                        color = ObsidianBorder.copy(alpha = 0.6f),
+                    )
+
+                    PermissionChecklistRow(
+                        icon = Icons.Rounded.Contacts,
+                        title = "Contacts Access",
+                        subtitle = "Required by Android so saved contacts are also blocked",
+                        isGranted = hasContactsPermission,
+                        buttonText = "Grant Contacts Access",
+                        testTag = "call_blocker_grant_contacts_button",
+                        useGradientPrimary = false,
+                        onGrantClick = {
+                            try {
+                                contactsPermissionLauncher.launch(Manifest.permission.READ_CONTACTS)
+                            } catch (_: Exception) {
+                                statusMessage = "Unable to request Contacts permission right now."
+                            }
+                        },
+                    )
+
+                    HorizontalDivider(
+                        modifier = Modifier.padding(vertical = 12.dp),
+                        color = ObsidianBorder.copy(alpha = 0.6f),
+                    )
+
+                    PermissionChecklistRow(
+                        icon = Icons.Rounded.PhoneInTalk,
+                        title = "Phone & Call Reject",
+                        subtitle = "Matches SIM 1 / SIM 2 and enables instant backup reject",
+                        isGranted = allPhonePermsGranted,
+                        buttonText = "Grant Phone & Call Reject",
+                        testTag = "call_blocker_grant_phone_button",
+                        useGradientPrimary = false,
+                        onGrantClick = {
+                            try {
+                                phonePermissionsLauncher.launch(
+                                    arrayOf(
+                                        Manifest.permission.READ_PHONE_STATE,
+                                        Manifest.permission.ANSWER_PHONE_CALLS,
+                                    ),
+                                )
+                            } catch (_: Exception) {
+                                statusMessage = "Unable to request Phone & Call Reject permissions right now."
+                            }
+                        },
+                    )
                 }
             }
 
@@ -358,7 +421,7 @@ fun CallBlockerDetailScreen(
                         text = if (hasPhonePermission && simLabels.isNotEmpty()) {
                             "Detected: ${simLabels.joinToString("  •  ") { it.displayLabel }}"
                         } else {
-                            "Selecting SIM 1 or SIM 2 requests Phone State permission to read your active SIM slots."
+                            "Selecting SIM 1 or SIM 2 requests Phone & Call Reject permissions to read your active SIM slots."
                         },
                         style = MaterialTheme.typography.bodySmall,
                         color = TextSecondary,
@@ -402,10 +465,15 @@ fun CallBlockerDetailScreen(
                                                 if (needsSimPerm && !CallBlockerHelper.hasReadPhoneStatePermission(context)) {
                                                     pendingSimTarget = target
                                                     try {
-                                                        phonePermissionLauncher.launch(Manifest.permission.READ_PHONE_STATE)
+                                                        phonePermissionsLauncher.launch(
+                                                            arrayOf(
+                                                                Manifest.permission.READ_PHONE_STATE,
+                                                                Manifest.permission.ANSWER_PHONE_CALLS,
+                                                            ),
+                                                        )
                                                     } catch (_: Exception) {
                                                         pendingSimTarget = null
-                                                        statusMessage = "Unable to request Phone State permission right now."
+                                                        statusMessage = "Unable to request Phone & Call Reject permissions right now."
                                                     }
                                                 } else {
                                                     onSelectCallBlockTarget(target)
@@ -473,18 +541,17 @@ fun CallBlockerDetailScreen(
                 }
             }
 
-            // 4. Blocked Calls Counter & SIM Settings Shortcut Card
+            // 4. Blocked Calls Counter, Last Event & SIM Settings Shortcut Card
             item {
                 LiquidGlassCard(contentPadding = 18.dp) {
-                    Row(
+                    ObsidianInnerSurface(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
+                        contentPaddingHorizontal = 14.dp,
+                        contentPaddingVertical = 12.dp,
                     ) {
-                        ObsidianInnerSurface(
-                            modifier = Modifier.weight(1f),
-                            contentPaddingHorizontal = 14.dp,
-                            contentPaddingVertical = 12.dp,
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
@@ -517,7 +584,7 @@ fun CallBlockerDetailScreen(
                                         )
                                     }
                                 }
-                                if (settings.blockedCallCount > 0) {
+                                if (settings.blockedCallCount > 0 || settings.lastCallBlockerEvent.isNotBlank()) {
                                     TextButton(
                                         onClick = onResetBlockedCallCount,
                                         modifier = Modifier
@@ -531,6 +598,23 @@ fun CallBlockerDetailScreen(
                                         )
                                     }
                                 }
+                            }
+
+                            if (settings.lastCallBlockerEvent.isNotBlank()) {
+                                Text(
+                                    text = "Last event: ${settings.lastCallBlockerEvent}",
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontFamily = JetBrainsMonoFontFamily,
+                                    ),
+                                    color = if (settings.lastCallBlockerEvent.startsWith("Blocked")) {
+                                        HyperAmber
+                                    } else {
+                                        TextSecondary
+                                    },
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.testTag("call_blocker_last_event_text"),
+                                )
                             }
                         }
                     }
@@ -559,6 +643,123 @@ fun CallBlockerDetailScreen(
                             fontWeight = FontWeight.SemiBold,
                         )
                     }
+                }
+            }
+
+            // 5. HyperOS Background Reliability Tip
+            item {
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = ObsidianInnerRow,
+                    border = BorderStroke(1.dp, ObsidianBorder),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.Top,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Info,
+                            contentDescription = "HyperOS background note",
+                            tint = HyperCyan,
+                            modifier = Modifier
+                                .padding(top = 2.dp)
+                                .size(18.dp),
+                        )
+                        Text(
+                            text = "HyperOS tip: Enable Autostart and set Battery Saver to Unrestricted for HyperShield so incoming call blocking stays instant in the background.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = TextSecondary,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PermissionChecklistRow(
+    icon: ImageVector,
+    title: String,
+    subtitle: String,
+    isGranted: Boolean,
+    buttonText: String,
+    testTag: String,
+    useGradientPrimary: Boolean,
+    onGrantClick: () -> Unit,
+) {
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                modifier = Modifier.weight(1f),
+            ) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = title,
+                    tint = if (isGranted) HyperEmerald else HyperAmber,
+                    modifier = Modifier.size(22.dp),
+                )
+                Column {
+                    Text(
+                        text = title,
+                        style = MaterialTheme.typography.titleSmall,
+                        color = TextPrimary,
+                        fontWeight = FontWeight.Bold,
+                    )
+                    Text(
+                        text = subtitle,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = TextSecondary,
+                    )
+                }
+            }
+            Spacer(modifier = Modifier.width(8.dp))
+            StatusPill(
+                text = if (isGranted) "ACTIVE" else "NEEDED",
+                accentColor = if (isGranted) HyperEmerald else HyperAmber,
+            )
+        }
+
+        if (!isGranted) {
+            Spacer(modifier = Modifier.height(10.dp))
+            if (useGradientPrimary) {
+                HyperGradientButton(
+                    onClick = onGrantClick,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag(testTag),
+                ) {
+                    Text(
+                        text = buttonText,
+                        style = MaterialTheme.typography.labelLarge,
+                        color = TextOnAccent,
+                        fontWeight = FontWeight.Bold,
+                    )
+                }
+            } else {
+                OutlinedButton(
+                    onClick = onGrantClick,
+                    shape = RoundedCornerShape(14.dp),
+                    border = BorderStroke(1.dp, HyperAmber.copy(alpha = 0.55f)),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .testTag(testTag),
+                ) {
+                    Text(
+                        text = buttonText,
+                        style = MaterialTheme.typography.labelLarge,
+                        color = HyperAmber,
+                        fontWeight = FontWeight.SemiBold,
+                    )
                 }
             }
         }

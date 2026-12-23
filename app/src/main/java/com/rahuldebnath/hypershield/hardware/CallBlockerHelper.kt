@@ -3,13 +3,18 @@ package com.rahuldebnath.hypershield.hardware
 import android.Manifest
 import android.annotation.SuppressLint
 import android.app.role.RoleManager
+import android.app.usage.UsageEvents
+import android.app.usage.UsageStatsManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.provider.Settings
+import android.telecom.TelecomManager
 import android.telephony.SubscriptionManager
+import android.widget.Toast
 import androidx.core.content.ContextCompat
+import com.rahuldebnath.hypershield.gameturbo.FloatingFpsService
 
 data class ActiveSimLabel(
     val slotIndex: Int,
@@ -65,6 +70,29 @@ object CallBlockerHelper {
         }
     }
 
+    fun hasReadContactsPermission(context: Context): Boolean {
+        return try {
+            ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.READ_CONTACTS,
+            ) == PackageManager.PERMISSION_GRANTED
+        } catch (_: Throwable) {
+            false
+        }
+    }
+
+    fun hasAnswerPhoneCallsPermission(context: Context): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return false
+        return try {
+            ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.ANSWER_PHONE_CALLS,
+            ) == PackageManager.PERMISSION_GRANTED
+        } catch (_: Throwable) {
+            false
+        }
+    }
+
     @SuppressLint("MissingPermission")
     fun getActiveSimLabels(context: Context): List<ActiveSimLabel> {
         if (!hasReadPhoneStatePermission(context)) return emptyList()
@@ -98,7 +126,8 @@ object CallBlockerHelper {
 
     /**
      * Resolves the incoming call's SIM slot index (0 = SIM 1, 1 = SIM 2) from
-     * `Call.Details.accountHandle?.id`, matching safely against active subscriptions.
+     * `Call.Details.accountHandle?.id`, matching safely against active subscriptions
+     * and falling back to `TelecomManager.callCapablePhoneAccounts` index order.
      * Returns null when the OEM masks `accountHandle` or READ_PHONE_STATE is missing.
      */
     @SuppressLint("MissingPermission")
@@ -108,8 +137,8 @@ object CallBlockerHelper {
         if (!hasReadPhoneStatePermission(context)) return null
         return try {
             val sm = context.getSystemService(Context.TELEPHONY_SUBSCRIPTION_SERVICE)
-                as? SubscriptionManager ?: return null
-            val infos = sm.activeSubscriptionInfoList.orEmpty()
+                as? SubscriptionManager
+            val infos = sm?.activeSubscriptionInfoList.orEmpty()
             for (info in infos) {
                 val subIdStr = info.subscriptionId.toString()
                 val iccId = info.iccId?.trim().orEmpty()
@@ -120,7 +149,15 @@ object CallBlockerHelper {
                     return info.simSlotIndex
                 }
             }
-            null
+
+            // Fallback: match TelecomManager.callCapablePhoneAccounts index (0 = SIM 1, 1 = SIM 2)
+            val telecomManager = context.getSystemService(Context.TELECOM_SERVICE) as? TelecomManager
+            val accounts = telecomManager?.callCapablePhoneAccounts.orEmpty()
+            val matchedIndex = accounts.indexOfFirst { account ->
+                val accountId = account?.id?.trim().orEmpty()
+                accountId.isNotEmpty() && accountId.equals(cleaned, ignoreCase = true)
+            }
+            if (matchedIndex in 0..1) matchedIndex else null
         } catch (_: SecurityException) {
             null
         } catch (_: Throwable) {
@@ -128,15 +165,48 @@ object CallBlockerHelper {
         }
     }
 
-    fun openSimSettings(context: Context) {
-        val candidates = buildList {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                add(Settings.ACTION_MANAGE_ALL_SIM_PROFILES_SETTINGS)
-            }
-            add(Settings.ACTION_NETWORK_OPERATOR_SETTINGS)
-            add(Settings.ACTION_WIRELESS_SETTINGS)
-            add(Settings.ACTION_SETTINGS)
+    @Suppress("DEPRECATION")
+    fun isSelectedGameInForeground(context: Context, selectedPackages: Set<String>): Boolean {
+        if (selectedPackages.isEmpty()) return false
+
+        // Fast path: live state maintained by FloatingFpsService while active
+        val serviceActivePkg = FloatingFpsService.activeGamePackage
+        if (serviceActivePkg != null && serviceActivePkg in selectedPackages) {
+            return true
         }
+
+        // Fallback: UsageStatsManager query when the overlay service is stopped
+        if (!HardwareTelemetry.hasUsageStatsPermission(context)) return false
+        return try {
+            val usm = context.getSystemService(Context.USAGE_STATS_SERVICE) as? UsageStatsManager
+                ?: return false
+            val now = System.currentTimeMillis()
+            val events = usm.queryEvents(now - 60_000L, now)
+            val event = UsageEvents.Event()
+            var latestPkg: String? = null
+            var latestTs = 0L
+            while (events.hasNextEvent()) {
+                events.getNextEvent(event)
+                val isForegroundEvent = event.eventType == UsageEvents.Event.ACTIVITY_RESUMED ||
+                    event.eventType == UsageEvents.Event.MOVE_TO_FOREGROUND
+                if (isForegroundEvent && event.timeStamp >= latestTs) {
+                    latestTs = event.timeStamp
+                    latestPkg = event.packageName
+                }
+            }
+            latestPkg != null && latestPkg in selectedPackages
+        } catch (_: Throwable) {
+            false
+        }
+    }
+
+    fun openSimSettings(context: Context) {
+        val candidates = listOf(
+            Settings.ACTION_DATA_ROAMING_SETTINGS,
+            Settings.ACTION_NETWORK_OPERATOR_SETTINGS,
+            Settings.ACTION_WIRELESS_SETTINGS,
+            Settings.ACTION_SETTINGS,
+        )
         for (action in candidates) {
             try {
                 val intent = Intent(action).apply {
@@ -147,6 +217,15 @@ object CallBlockerHelper {
             } catch (_: Exception) {
                 // Try next settings fallback
             }
+        }
+        try {
+            Toast.makeText(
+                context,
+                "Unable to open SIM settings on this device",
+                Toast.LENGTH_SHORT,
+            ).show()
+        } catch (_: Throwable) {
+            // Safe ignore
         }
     }
 }
