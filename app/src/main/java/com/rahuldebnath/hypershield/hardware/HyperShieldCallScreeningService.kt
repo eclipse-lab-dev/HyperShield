@@ -39,8 +39,8 @@ class HyperShieldCallScreeningService : CallScreeningService() {
         }
 
         val appCtx = applicationContext
-        val handleId = try {
-            callDetails.accountHandle?.id
+        val accountHandle = try {
+            callDetails.accountHandle
         } catch (_: Throwable) {
             null
         }
@@ -77,15 +77,18 @@ class HyperShieldCallScreeningService : CallScreeningService() {
                 return@launch
             }
 
-            val simSlot = CallBlockerHelper.resolveSimSlotFromHandleId(appCtx, handleId)
+            val slot = CallBlockerHelper.detectRingingSimSlot(
+                context = appCtx,
+                accountHandle = accountHandle,
+            )
             val shouldBlock = when (effectiveTarget) {
                 CallBlockTarget.OFF -> false
                 CallBlockTarget.BOTH -> true
-                CallBlockTarget.SIM_1 -> simSlot == 0 || (simSlot == null && state.fallbackBlockUnknownSim)
-                CallBlockTarget.SIM_2 -> simSlot == 1 || (simSlot == null && state.fallbackBlockUnknownSim)
+                CallBlockTarget.SIM_1 -> slot == 0 || (slot == -1 && state.fallbackBlockUnknownSim)
+                CallBlockTarget.SIM_2 -> slot == 1 || (slot == -1 && state.fallbackBlockUnknownSim)
             }
 
-            val simLabel = when (simSlot) {
+            val simLabel = when (slot) {
                 0 -> "SIM 1"
                 1 -> "SIM 2"
                 else -> "Unknown SIM"
@@ -106,14 +109,14 @@ class HyperShieldCallScreeningService : CallScreeningService() {
                     // Safely ignore if telecom tore down the call early
                 }
                 val reason = when {
-                    gameActive && manualTarget == CallBlockTarget.OFF -> "Blocked • Game Mode"
-                    effectiveTarget == CallBlockTarget.BOTH && simSlot == null -> "Blocked • Both SIMs"
-                    else -> "Blocked • $simLabel"
+                    gameActive && manualTarget == CallBlockTarget.OFF -> "Blocked • Game Mode ($simLabel, slot=$slot)"
+                    effectiveTarget == CallBlockTarget.BOTH && slot == -1 -> "Blocked • Both SIMs (slot=$slot)"
+                    else -> "Blocked • $simLabel (slot=$slot)"
                 }
                 recordEvent(prefs, reason, incrementBlocked = true)
             } else {
                 allowCall(callDetails)
-                recordEvent(prefs, "Allowed • $simLabel", incrementBlocked = false)
+                recordEvent(prefs, "Allowed • $simLabel (Target: ${effectiveTarget.label})", incrementBlocked = false)
             }
         }
     }

@@ -1,6 +1,6 @@
 {
-  "latestVersion": "2.0.6",
-  "latestVersionCode": 31,
-  "releaseNotes": "HyperShield v2.0.6: Upgraded Dual-SIM Game Call Blocker to block saved contacts and unknown numbers with backup reject, SIM slot fallback matching, last event status, and fixed HyperOS SIM Settings launch",
-  "downloadUrl": "https://github.com/eclipse-lab-dev/HyperShield/releases/latest/download/HyperShield-v2.0.6.apk"
+  "latestVersion": "2.0.7",
+  "latestVersionCode": 32,
+  "releaseNotes": "HyperShield v2.0.7: Strict Dual-SIM slot detection using per-SIM TelephonyManager state, broadcast intent extras, and PhoneAccountHandle fallback so SIM 1 and SIM 2 block independently on HyperOS",
+  "downloadUrl": "https://github.com/eclipse-lab-dev/HyperShield/releases/latest/download/HyperShield-v2.0.7.apk"
 }

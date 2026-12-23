@@ -19,9 +19,8 @@ import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * Backup incoming call rejector using official [TelecomManager.endCall] on Android 9+.
- * Only fires when `ANSWER_PHONE_CALLS` and `READ_PHONE_STATE` are granted, blocking is active
- * for Both SIMs / masked fallback / in-game auto-block, and [HyperShieldCallScreeningService]
- * did not already reject the call within 150ms.
+ * Strictly respects the selected SIM target (`SIM_1` / `SIM_2` / `BOTH`) via
+ * [CallBlockerHelper.detectRingingSimSlot] and never blindly rejects calls on the unblocked SIM.
  */
 class PhoneStateCallBlockerReceiver : BroadcastReceiver() {
 
@@ -44,14 +43,19 @@ class PhoneStateCallBlockerReceiver : BroadcastReceiver() {
                 val prefs = HyperShieldPreferences(appCtx)
                 val state = withTimeoutOrNull(1_000L) { prefs.readSnapshot() } ?: return@launch
 
-                val shouldBackupBlock = when {
-                    state.callBlockTarget == CallBlockTarget.BOTH -> true
-                    state.callBlockTarget != CallBlockTarget.OFF && state.fallbackBlockUnknownSim -> true
-                    state.autoBlockCallsInGames &&
-                        CallBlockerHelper.isSelectedGameInForeground(appCtx, state.autoFpsGamePackages) -> true
-                    else -> false
+                val manualTarget = state.callBlockTarget
+                val gameActive = if (manualTarget == CallBlockTarget.OFF && state.autoBlockCallsInGames) {
+                    CallBlockerHelper.isSelectedGameInForeground(appCtx, state.autoFpsGamePackages)
+                } else {
+                    false
                 }
-                if (!shouldBackupBlock) return@launch
+
+                val effectiveTarget = when {
+                    manualTarget != CallBlockTarget.OFF -> manualTarget
+                    gameActive -> CallBlockTarget.BOTH
+                    else -> CallBlockTarget.OFF
+                }
+                if (effectiveTarget == CallBlockTarget.OFF) return@launch
 
                 delay(150L)
 
@@ -62,11 +66,48 @@ class PhoneStateCallBlockerReceiver : BroadcastReceiver() {
                     return@launch
                 }
 
-                val ended = endRingingCallSafely(appCtx)
-                if (ended) {
+                // Strictly verify ringing SIM slot before ever invoking TelecomManager.endCall()
+                val slot = CallBlockerHelper.detectRingingSimSlot(
+                    context = appCtx,
+                    intent = intent,
+                )
+
+                val shouldBlock = when (effectiveTarget) {
+                    CallBlockTarget.OFF -> false
+                    CallBlockTarget.BOTH -> true
+                    CallBlockTarget.SIM_1 -> slot == 0 || (slot == -1 && state.fallbackBlockUnknownSim)
+                    CallBlockTarget.SIM_2 -> slot == 1 || (slot == -1 && state.fallbackBlockUnknownSim)
+                }
+
+                val simLabel = when (slot) {
+                    0 -> "SIM 1"
+                    1 -> "SIM 2"
+                    else -> "Unknown SIM"
+                }
+
+                if (!shouldBlock) {
                     runCatching {
                         prefs.recordCallBlockerDecision(
-                            event = "Blocked • Backup Reject",
+                            event = "Allowed • $simLabel (Target: ${effectiveTarget.label})",
+                            incrementBlocked = false,
+                        )
+                    }
+                    return@launch
+                }
+
+                val ended = endRingingCallSafely(appCtx)
+                if (ended) {
+                    val event = when {
+                        gameActive && manualTarget == CallBlockTarget.OFF ->
+                            "Blocked • Backup Game Mode ($simLabel, slot=$slot)"
+                        effectiveTarget == CallBlockTarget.BOTH && slot == -1 ->
+                            "Blocked • Backup Both SIMs (slot=$slot)"
+                        else ->
+                            "Blocked • Backup $simLabel (slot=$slot)"
+                    }
+                    runCatching {
+                        prefs.recordCallBlockerDecision(
+                            event = event,
                             incrementBlocked = true,
                         )
                     }
