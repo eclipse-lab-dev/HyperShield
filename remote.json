@@ -1,6 +1,6 @@
 {
-  "latestVersion": "2.1.2",
-  "latestVersionCode": 37,
-  "releaseNotes": "HyperShield v2.1.2: Fixed Live Charging Capsule unplug guard, added 3-second live wattage & percentage polling while charging, and added Compact vs Detailed Capsule Pill Width selector to keep dual-SIM signal bars visible",
-  "downloadUrl": "https://github.com/eclipse-lab-dev/HyperShield/releases/latest/download/HyperShield-v2.1.2.apk"
+  "latestVersion": "2.1.3",
+  "latestVersionCode": 38,
+  "releaseNotes": "HyperShield v2.1.3: Upgraded Shield Orb idle tuck to a foolproof 14dp x 44dp translucent half-pill edge crescent inside a 24dp x 52dp flush touch target, auto-tucking 3 seconds after startup, drag, or menu close",
+  "downloadUrl": "https://github.com/eclipse-lab-dev/HyperShield/releases/latest/download/HyperShield-v2.1.3.apk"
 }

@@ -104,6 +104,11 @@ class ShieldOrbController(
 
     private var config: ShieldOrbConfig = ShieldOrbConfig()
 
+    private enum class OrbVisualState {
+        EXPANDED_ORB,
+        TUCKED_CRESCENT,
+    }
+
     // Orb window views & state
     private var orbWindowContainer: FrameLayout? = null
     private var orbCircleView: FrameLayout? = null
@@ -113,12 +118,19 @@ class ShieldOrbController(
     private var isOrbAdded: Boolean = false
     private var isDockedLeft: Boolean = true
     private var orbYFraction: Float = 0.48f
+    private var orbVisualState: OrbVisualState = OrbVisualState.EXPANDED_ORB
     private var isOrbTucked: Boolean = false
-    private var isOrbHitboxShrunk: Boolean = false
     private var orbTuckGeneration: Int = 0
+    private var tuckAnimator: ValueAnimator? = null
     private var isFullscreenMode: Boolean = false
     private var isDragging: Boolean = false
     private var snapAnimator: ValueAnimator? = null
+
+    private val ovalOutlineProvider = object : ViewOutlineProvider() {
+        override fun getOutline(view: View, outline: Outline) {
+            outline.setOval(0, 0, view.width, view.height)
+        }
+    }
 
     // Quick Arc window views & state
     private var arcRoot: FrameLayout? = null
@@ -182,11 +194,15 @@ class ShieldOrbController(
     val currentAnchor: ShieldOrbAnchor
         get() {
             val sizePx = dpToPx(config.sizeDp.toFloat())
-            val winHeightPx = sizePx + dpToPx(ORB_TOUCH_PAD_DP * 2f)
             val edgeMarginPx = dpToPx(ORB_EDGE_MARGIN_DP)
             val screenH = getDisplayHeightPx()
-            val lpY = orbParams?.y ?: ((screenH - winHeightPx) * orbYFraction).roundToInt()
-            val centerY = (lpY + winHeightPx / 2).coerceIn(dpToPx(48f), (screenH - dpToPx(48f)).coerceAtLeast(dpToPx(48f)))
+            val lp = orbParams
+            val centerY = if (lp != null) {
+                (lp.y + lp.height / 2)
+            } else {
+                val winHeightPx = sizePx + dpToPx(ORB_TOUCH_PAD_DP * 2f)
+                ((screenH - winHeightPx) * orbYFraction).roundToInt() + winHeightPx / 2
+            }.coerceIn(dpToPx(48f), (screenH - dpToPx(48f)).coerceAtLeast(dpToPx(48f)))
             return ShieldOrbAnchor(
                 isDockedLeft = isDockedLeft,
                 centerYOnScreenPx = centerY,
@@ -228,11 +244,8 @@ class ShieldOrbController(
                 wakeOrb(animate = true)
                 scheduleAutoTuck()
             }
-        } else if (isOrbTucked && !isDragging && !isArcOpenState && !callbacks.isAnyModePanelOpen()) {
-            orbCircleView?.alpha = clamped.idleOpacity.coerceIn(
-                HyperShieldSettingsState.MIN_SHIELD_ORB_IDLE_OPACITY,
-                0.65f,
-            )
+        } else if (orbVisualState == OrbVisualState.TUCKED_CRESCENT && !isDragging && !isArcOpenState && !callbacks.isAnyModePanelOpen()) {
+            orbCircleView?.alpha = clamped.idleOpacity.coerceIn(MIN_CRESCENT_ALPHA, 1.0f)
         }
     }
 
@@ -434,28 +447,43 @@ class ShieldOrbController(
         val container = orbWindowContainer
         val lp = orbParams
         if (isOrbAdded && container != null && lp != null) {
-            val sizePx = dpToPx(config.sizeDp.toFloat())
-            val winHeightPx = sizePx + dpToPx(ORB_TOUCH_PAD_DP * 2f)
-            val targetWidthPx = if (isOrbTucked && isOrbHitboxShrunk) dpToPx(TUCKED_HITBOX_DP) else fullOrbWindowWidthPx(sizePx)
             val screenW = getDisplayWidthPx()
             val screenH = getDisplayHeightPx()
-            val minY = dpToPx(ORB_SAFE_TOP_DP)
-            val maxY = (screenH - winHeightPx - dpToPx(ORB_SAFE_BOTTOM_DP)).coerceAtLeast(minY)
-            lp.gravity = Gravity.START or Gravity.TOP
-            lp.width = targetWidthPx
-            lp.height = winHeightPx
-            lp.x = if (isDockedLeft) 0 else (screenW - targetWidthPx).coerceAtLeast(0)
-            lp.y = (minY + ((maxY - minY) * orbYFraction)).roundToInt().coerceIn(minY, maxY)
-            updateCircleViewGravity()
-            try {
-                windowManager.updateViewLayout(container, lp)
-            } catch (_: Exception) {
-                // Ignore if detached during rotation
-            }
-            if (isOrbTucked) {
-                applyOrbIdleState(tuck = config.autoTuck, animate = false)
+            if (orbVisualState == OrbVisualState.TUCKED_CRESCENT) {
+                val hitW = dpToPx(TUCKED_HITBOX_DP)
+                val hitH = dpToPx(TUCKED_HITBOX_HEIGHT_DP)
+                val minY = dpToPx(ORB_SAFE_TOP_DP)
+                val maxY = (screenH - hitH - dpToPx(ORB_SAFE_BOTTOM_DP)).coerceAtLeast(minY)
+                lp.gravity = Gravity.START or Gravity.TOP
+                lp.width = hitW
+                lp.height = hitH
+                lp.x = if (isDockedLeft) 0 else (screenW - hitW).coerceAtLeast(0)
+                lp.y = (minY + ((maxY - minY) * orbYFraction)).roundToInt().coerceIn(minY, maxY)
+                updateCircleViewGravity()
+                orbCircleView?.background = buildCrescentDrawable(config.accent.colorInt, isDockedLeft)
+                try {
+                    windowManager.updateViewLayout(container, lp)
+                } catch (_: Exception) {
+                    // Ignore if detached during rotation
+                }
             } else {
+                val sizePx = dpToPx(config.sizeDp.toFloat())
+                val winHeightPx = sizePx + dpToPx(ORB_TOUCH_PAD_DP * 2f)
+                val winWidthPx = fullOrbWindowWidthPx(sizePx)
+                val minY = dpToPx(ORB_SAFE_TOP_DP)
+                val maxY = (screenH - winHeightPx - dpToPx(ORB_SAFE_BOTTOM_DP)).coerceAtLeast(minY)
+                lp.gravity = Gravity.START or Gravity.TOP
+                lp.width = winWidthPx
+                lp.height = winHeightPx
+                lp.x = if (isDockedLeft) 0 else (screenW - winWidthPx).coerceAtLeast(0)
+                lp.y = (minY + ((maxY - minY) * orbYFraction)).roundToInt().coerceIn(minY, maxY)
+                updateCircleViewGravity()
                 orbCircleView?.translationX = awakeTranslationXPx()
+                try {
+                    windowManager.updateViewLayout(container, lp)
+                } catch (_: Exception) {
+                    // Ignore if detached during rotation
+                }
             }
         }
     }
@@ -492,6 +520,8 @@ class ShieldOrbController(
         isArcClosing = false
 
         orbTuckGeneration++
+        tuckAnimator?.cancel()
+        tuckAnimator = null
         orbCircleView?.animate()?.setListener(null)?.cancel()
         orbEmblemView?.animate()?.cancel()
         if (isOrbAdded) {
@@ -509,7 +539,8 @@ class ShieldOrbController(
         orbBgDrawable = null
         orbEmblemView = null
         orbParams = null
-        isOrbHitboxShrunk = false
+        orbVisualState = OrbVisualState.EXPANDED_ORB
+        isOrbTucked = false
     }
 
     private fun ensureOrbAttached() {
@@ -542,11 +573,7 @@ class ShieldOrbController(
             background = bgDrawable
             elevation = dpToPx(6f).toFloat()
             clipToOutline = true
-            outlineProvider = object : ViewOutlineProvider() {
-                override fun getOutline(view: View, outline: Outline) {
-                    outline.setOval(0, 0, view.width, view.height)
-                }
-            }
+            outlineProvider = ovalOutlineProvider
             layoutParams = FrameLayout.LayoutParams(sizePx, sizePx, circleGravity)
             translationX = awakeTranslationXPx()
             addView(emblem)
@@ -757,10 +784,12 @@ class ShieldOrbController(
 
         orbWindowContainer = container
         orbParams = params
-        isOrbHitboxShrunk = false
+        orbVisualState = OrbVisualState.EXPANDED_ORB
+        isOrbTucked = false
         try {
             windowManager.addView(container, params)
             isOrbAdded = true
+            scheduleAutoTuck()
             mainHandler.removeCallbacks(preInflateArcRunnable)
             mainHandler.post(preInflateArcRunnable)
         } catch (_: Exception) {
@@ -799,41 +828,6 @@ class ShieldOrbController(
         view.animate().scaleX(scale).scaleY(scale).setDuration(durationMs).start()
     }
 
-    private fun expandOrbWindowToFull() {
-        val container = orbWindowContainer ?: return
-        val lp = orbParams ?: return
-        if (!isOrbAdded || !isOrbHitboxShrunk) return
-        val sizePx = dpToPx(config.sizeDp.toFloat())
-        val fullW = fullOrbWindowWidthPx(sizePx)
-        val screenW = getDisplayWidthPx()
-        lp.width = fullW
-        lp.x = if (isDockedLeft) 0 else (screenW - fullW).coerceAtLeast(0)
-        updateCircleViewGravity()
-        isOrbHitboxShrunk = false
-        try {
-            windowManager.updateViewLayout(container, lp)
-        } catch (_: Exception) {
-            // Safely ignore if detached
-        }
-    }
-
-    private fun shrinkOrbWindowToTuckedHitbox() {
-        val container = orbWindowContainer ?: return
-        val lp = orbParams ?: return
-        if (!isOrbAdded || isOrbHitboxShrunk || !isOrbTucked) return
-        val hitboxW = dpToPx(TUCKED_HITBOX_DP)
-        val screenW = getDisplayWidthPx()
-        lp.width = hitboxW
-        lp.x = if (isDockedLeft) 0 else (screenW - hitboxW).coerceAtLeast(0)
-        updateCircleViewGravity()
-        isOrbHitboxShrunk = true
-        try {
-            windowManager.updateViewLayout(container, lp)
-        } catch (_: Exception) {
-            // Safely ignore if detached
-        }
-    }
-
     private fun applyOrbAppearance(sizeChanged: Boolean) {
         val accentColor = config.accent.colorInt
         orbBgDrawable?.setStroke(dpToPx(1.2f), blendAccentRim(accentColor))
@@ -845,20 +839,22 @@ class ShieldOrbController(
         val lp = orbParams ?: return
         if (!isOrbAdded) return
 
+        if (orbVisualState == OrbVisualState.TUCKED_CRESCENT) {
+            circleView.background = buildCrescentDrawable(accentColor, isDockedLeft)
+            return
+        }
+
         if (sizeChanged) {
             val sizePx = dpToPx(config.sizeDp.toFloat())
             val winHeightPx = sizePx + dpToPx(ORB_TOUCH_PAD_DP * 2f)
-            val targetWidthPx = if (isOrbTucked && isOrbHitboxShrunk) {
-                dpToPx(TUCKED_HITBOX_DP)
-            } else {
-                fullOrbWindowWidthPx(sizePx)
-            }
+            val winWidthPx = fullOrbWindowWidthPx(sizePx)
             val circleGravity = if (isDockedLeft) {
                 Gravity.START or Gravity.CENTER_VERTICAL
             } else {
                 Gravity.END or Gravity.CENTER_VERTICAL
             }
             circleView.layoutParams = FrameLayout.LayoutParams(sizePx, sizePx, circleGravity)
+            circleView.translationX = awakeTranslationXPx()
             val emblemSize = (sizePx * 0.56f).roundToInt().coerceAtLeast(dpToPx(20f))
             emblem.layoutParams = FrameLayout.LayoutParams(emblemSize, emblemSize, Gravity.CENTER)
 
@@ -866,19 +862,14 @@ class ShieldOrbController(
             val screenH = getDisplayHeightPx()
             val minY = dpToPx(ORB_SAFE_TOP_DP)
             val maxY = (screenH - winHeightPx - dpToPx(ORB_SAFE_BOTTOM_DP)).coerceAtLeast(minY)
-            lp.width = targetWidthPx
+            lp.width = winWidthPx
             lp.height = winHeightPx
-            lp.x = if (isDockedLeft) 0 else (screenW - targetWidthPx).coerceAtLeast(0)
+            lp.x = if (isDockedLeft) 0 else (screenW - winWidthPx).coerceAtLeast(0)
             lp.y = lp.y.coerceIn(minY, maxY)
             try {
                 windowManager.updateViewLayout(container, lp)
             } catch (_: Exception) {
                 // Ignore if detached
-            }
-            if (isOrbTucked) {
-                applyOrbIdleState(tuck = config.autoTuck, animate = false)
-            } else {
-                circleView.translationX = awakeTranslationXPx()
             }
         }
     }
@@ -929,100 +920,192 @@ class ShieldOrbController(
     }
 
     private fun wakeOrb(animate: Boolean) {
+        val container = orbWindowContainer ?: return
         val circleView = orbCircleView ?: return
         val emblem = orbEmblemView
+        val lp = orbParams ?: return
+        val wasCrescent = orbVisualState == OrbVisualState.TUCKED_CRESCENT
         orbTuckGeneration++
-        isOrbTucked = false
-        expandOrbWindowToFull()
-        val targetTx = awakeTranslationXPx()
+        tuckAnimator?.cancel()
+        tuckAnimator = null
         circleView.animate().setListener(null).cancel()
         emblem?.animate()?.cancel()
-        if (animate) {
+
+        orbVisualState = OrbVisualState.EXPANDED_ORB
+        isOrbTucked = false
+
+        val sizePx = dpToPx(config.sizeDp.toFloat())
+        val fullW = fullOrbWindowWidthPx(sizePx)
+        val fullH = sizePx + dpToPx(ORB_TOUCH_PAD_DP * 2f)
+        val targetTx = awakeTranslationXPx()
+        val circleGravity = if (isDockedLeft) {
+            Gravity.START or Gravity.CENTER_VERTICAL
+        } else {
+            Gravity.END or Gravity.CENTER_VERTICAL
+        }
+
+        val currentCenterY = lp.y + lp.height / 2
+        val screenW = getDisplayWidthPx()
+        val screenH = getDisplayHeightPx()
+        val minY = dpToPx(ORB_SAFE_TOP_DP)
+        val maxY = (screenH - fullH - dpToPx(ORB_SAFE_BOTTOM_DP)).coerceAtLeast(minY)
+        val targetX = if (isDockedLeft) 0 else (screenW - fullW).coerceAtLeast(0)
+        val targetY = (currentCenterY - fullH / 2).coerceIn(minY, maxY)
+
+        if (wasCrescent || lp.width != fullW || lp.height != fullH || lp.x != targetX) {
+            lp.width = fullW
+            lp.height = fullH
+            lp.x = targetX
+            lp.y = targetY
+            updateYFraction(lp.y, minY, maxY)
+            circleView.background = orbBgDrawable ?: buildOrbGlassDrawable(config.accent.colorInt).also { orbBgDrawable = it }
+            circleView.outlineProvider = ovalOutlineProvider
+            circleView.clipToOutline = true
+            circleView.elevation = dpToPx(6f).toFloat()
+            circleView.layoutParams = FrameLayout.LayoutParams(sizePx, sizePx, circleGravity)
+            if (isOrbAdded) {
+                try {
+                    windowManager.updateViewLayout(container, lp)
+                } catch (_: Exception) {
+                    // Safely ignore if detached
+                }
+            }
+        }
+
+        emblem?.visibility = View.VISIBLE
+        emblem?.alpha = 1f
+        circleView.translationX = targetTx
+        circleView.alpha = 1.0f
+
+        if (animate && wasCrescent) {
+            circleView.scaleX = 0.72f
+            circleView.scaleY = 0.72f
             circleView.animate()
-                .translationX(targetTx)
                 .scaleX(1f)
                 .scaleY(1f)
-                .alpha(1f)
                 .setDuration(WAKE_ANIM_DURATION_MS)
                 .setInterpolator(CRESCENT_EASE_INTERPOLATOR)
                 .start()
-            emblem?.animate()
-                ?.alpha(1f)
-                ?.setDuration(WAKE_ANIM_DURATION_MS)
-                ?.setInterpolator(CRESCENT_EASE_INTERPOLATOR)
-                ?.start()
         } else {
-            circleView.translationX = targetTx
             circleView.scaleX = 1f
             circleView.scaleY = 1f
-            circleView.alpha = 1f
-            emblem?.alpha = 1f
         }
     }
 
     private fun applyOrbIdleState(tuck: Boolean, animate: Boolean) {
+        val container = orbWindowContainer ?: return
         val circleView = orbCircleView ?: return
         val emblem = orbEmblemView
+        val lp = orbParams ?: return
+        if (!isOrbAdded) return
+
         val shouldTuck = tuck || (isFullscreenMode && config.moveAsideFullscreen)
         val gen = ++orbTuckGeneration
-        isOrbTucked = shouldTuck
+        tuckAnimator?.cancel()
+        tuckAnimator = null
+        circleView.animate().setListener(null).cancel()
+        emblem?.animate()?.cancel()
 
-        val sizePx = dpToPx(config.sizeDp.toFloat())
-        val targetTx = if (shouldTuck) {
-            val tuckPx = sizePx * IDLE_TUCK_OFFSCREEN_RATIO
-            if (isDockedLeft) -tuckPx else tuckPx
-        } else {
-            awakeTranslationXPx()
-        }
-        val targetAlpha = if (shouldTuck) {
-            config.idleOpacity.coerceIn(
-                HyperShieldSettingsState.MIN_SHIELD_ORB_IDLE_OPACITY,
-                0.65f,
-            )
-        } else {
-            config.idleOpacity.coerceIn(
+        if (!shouldTuck) {
+            wakeOrb(animate = animate)
+            circleView.alpha = config.idleOpacity.coerceIn(
                 HyperShieldSettingsState.MIN_SHIELD_ORB_IDLE_OPACITY,
                 HyperShieldSettingsState.MAX_SHIELD_ORB_IDLE_OPACITY,
             )
-        }
-        val targetEmblemAlpha = if (shouldTuck) IDLE_EMBLEM_ALPHA else 1f
-
-        if (!shouldTuck) {
-            expandOrbWindowToFull()
+            return
         }
 
-        circleView.animate().setListener(null).cancel()
-        emblem?.animate()?.cancel()
-        if (animate) {
-            circleView.animate()
-                .translationX(targetTx)
-                .scaleX(1f)
-                .scaleY(1f)
-                .alpha(targetAlpha)
-                .setDuration(TUCK_ANIM_DURATION_MS)
-                .setInterpolator(CRESCENT_EASE_INTERPOLATOR)
-                .setListener(object : AnimatorListenerAdapter() {
-                    override fun onAnimationEnd(animation: Animator) {
-                        if (gen == orbTuckGeneration && shouldTuck) {
-                            shrinkOrbWindowToTuckedHitbox()
-                        }
-                    }
-                })
-                .start()
-            emblem?.animate()
-                ?.alpha(targetEmblemAlpha)
-                ?.setDuration(TUCK_ANIM_DURATION_MS)
-                ?.setInterpolator(CRESCENT_EASE_INTERPOLATOR)
-                ?.start()
+        orbVisualState = OrbVisualState.TUCKED_CRESCENT
+        isOrbTucked = true
+
+        val crescentW = dpToPx(CRESCENT_WIDTH_DP)
+        val crescentH = dpToPx(CRESCENT_HEIGHT_DP)
+        val hitW = dpToPx(TUCKED_HITBOX_DP)
+        val hitH = dpToPx(TUCKED_HITBOX_HEIGHT_DP)
+        val targetAlpha = config.idleOpacity.coerceIn(MIN_CRESCENT_ALPHA, 1.0f)
+        val circleGravity = if (isDockedLeft) {
+            Gravity.START or Gravity.CENTER_VERTICAL
         } else {
-            circleView.translationX = targetTx
-            circleView.scaleX = 1f
-            circleView.scaleY = 1f
-            circleView.alpha = targetAlpha
-            emblem?.alpha = targetEmblemAlpha
-            if (shouldTuck) {
-                shrinkOrbWindowToTuckedHitbox()
+            Gravity.END or Gravity.CENTER_VERTICAL
+        }
+
+        val currentCenterY = lp.y + lp.height / 2
+        val screenW = getDisplayWidthPx()
+        val screenH = getDisplayHeightPx()
+        val minY = dpToPx(ORB_SAFE_TOP_DP)
+        val maxY = (screenH - hitH - dpToPx(ORB_SAFE_BOTTOM_DP)).coerceAtLeast(minY)
+        val tuckedX = if (isDockedLeft) 0 else (screenW - hitW).coerceAtLeast(0)
+        val tuckedY = (currentCenterY - hitH / 2).coerceIn(minY, maxY)
+
+        // Immediately hide inner shield icon and switch to sleek half-pill crescent drawable
+        emblem?.visibility = View.GONE
+        emblem?.alpha = 0f
+        circleView.background = buildCrescentDrawable(config.accent.colorInt, isDockedLeft)
+        circleView.outlineProvider = ViewOutlineProvider.BACKGROUND
+        circleView.clipToOutline = false
+        circleView.elevation = dpToPx(3f).toFloat()
+
+        val commitTuckedWindowLayout = {
+            if (isOrbAdded && orbWindowContainer === container && orbVisualState == OrbVisualState.TUCKED_CRESCENT) {
+                circleView.layoutParams = FrameLayout.LayoutParams(crescentW, crescentH, circleGravity)
+                circleView.translationX = 0f
+                circleView.scaleX = 1f
+                circleView.scaleY = 1f
+                circleView.alpha = targetAlpha
+                lp.width = hitW
+                lp.height = hitH
+                lp.x = tuckedX
+                lp.y = tuckedY
+                updateYFraction(lp.y, minY, maxY)
+                try {
+                    windowManager.updateViewLayout(container, lp)
+                } catch (_: Exception) {
+                    // Safely ignore if detached
+                }
             }
+        }
+
+        if (!animate) {
+            commitTuckedWindowLayout()
+            return
+        }
+
+        val startW = circleView.width.takeIf { it > 0 } ?: dpToPx(config.sizeDp.toFloat())
+        val startH = circleView.height.takeIf { it > 0 } ?: dpToPx(config.sizeDp.toFloat())
+        val startTx = circleView.translationX
+        val startAlpha = circleView.alpha
+
+        tuckAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
+            duration = TUCK_ANIM_DURATION_MS
+            interpolator = CRESCENT_EASE_INTERPOLATOR
+            addUpdateListener { anim ->
+                if (gen != orbTuckGeneration || orbVisualState != OrbVisualState.TUCKED_CRESCENT) return@addUpdateListener
+                val f = anim.animatedValue as Float
+                val curW = (startW + (crescentW - startW) * f).roundToInt().coerceAtLeast(1)
+                val curH = (startH + (crescentH - startH) * f).roundToInt().coerceAtLeast(1)
+                val cLp = circleView.layoutParams as? FrameLayout.LayoutParams ?: return@addUpdateListener
+                cLp.width = curW
+                cLp.height = curH
+                cLp.gravity = circleGravity
+                circleView.layoutParams = cLp
+                circleView.translationX = startTx * (1f - f)
+                circleView.alpha = startAlpha + (targetAlpha - startAlpha) * f
+            }
+            addListener(object : AnimatorListenerAdapter() {
+                private var cancelled = false
+
+                override fun onAnimationCancel(animation: Animator) {
+                    cancelled = true
+                }
+
+                override fun onAnimationEnd(animation: Animator) {
+                    tuckAnimator = null
+                    if (!cancelled && gen == orbTuckGeneration && orbVisualState == OrbVisualState.TUCKED_CRESCENT) {
+                        commitTuckedWindowLayout()
+                    }
+                }
+            })
+            start()
         }
     }
 
@@ -1589,6 +1672,26 @@ class ShieldOrbController(
             setStroke(dpToPx(1.2f), blendAccentRim(accentColor))
         }
 
+    private fun buildCrescentDrawable(accentColor: Int, dockedLeft: Boolean): GradientDrawable {
+        val r = dpToPx(CRESCENT_CORNER_RADIUS_DP).toFloat()
+        val radii = if (dockedLeft) {
+            floatArrayOf(0f, 0f, r, r, r, r, 0f, 0f)
+        } else {
+            floatArrayOf(r, r, 0f, 0f, 0f, 0f, r, r)
+        }
+        val strokeColor = if (config.accent == ShieldOrbAccent.PURE_WHITE) {
+            COLOR_CRESCENT_RIM
+        } else {
+            withAlpha(blendAccentRim(accentColor), 0.56f)
+        }
+        return GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            cornerRadii = radii
+            setColor(COLOR_CRESCENT_BG)
+            setStroke(dpToPx(1.2f), strokeColor)
+        }
+    }
+
     private fun blendAccentRim(accentColor: Int): Int {
         val r = (Color.red(accentColor) * 0.65f + 255f * 0.35f).roundToInt().coerceIn(0, 255)
         val g = (Color.green(accentColor) * 0.65f + 255f * 0.35f).roundToInt().coerceIn(0, 255)
@@ -1866,18 +1969,23 @@ class ShieldOrbController(
         private const val MORPH_OPEN_DURATION_MS = 230L
         private const val MORPH_CLOSE_DURATION_MS = 180L
         private const val EDGE_SNAP_DURATION_MS = 200L
-        private const val TUCK_ANIM_DURATION_MS = 240L
+        private const val TUCK_ANIM_DURATION_MS = 200L
         private const val WAKE_ANIM_DURATION_MS = 160L
         private const val AUTO_TUCK_DELAY_MS = 3_000L
         private const val TUCKED_HITBOX_DP = 24f
-        private const val IDLE_TUCK_OFFSCREEN_RATIO = 0.68f
-        private const val IDLE_EMBLEM_ALPHA = 0.28f
+        private const val TUCKED_HITBOX_HEIGHT_DP = 52f
+        private const val CRESCENT_WIDTH_DP = 14f
+        private const val CRESCENT_HEIGHT_DP = 44f
+        private const val CRESCENT_CORNER_RADIUS_DP = 22f
+        private const val MIN_CRESCENT_ALPHA = 0.55f
 
         private val MORPH_OPEN_INTERPOLATOR = PathInterpolator(0.22f, 1.08f, 0.36f, 1f)
         private val MORPH_CLOSE_INTERPOLATOR = PathInterpolator(0.4f, 0f, 1f, 1f)
         private val CRESCENT_EASE_INTERPOLATOR = PathInterpolator(0.22f, 1f, 0.36f, 1f)
 
         private val COLOR_ORB_GLASS_BG = Color.parseColor("#C2141417")
+        private val COLOR_CRESCENT_BG = Color.parseColor("#99141E38")
+        private val COLOR_CRESCENT_RIM = Color.parseColor("#80FFFFFF")
         private val COLOR_ARC_CHIP_BG = Color.parseColor("#CC141417")
         private val COLOR_TEXT_PRIMARY = Color.parseColor("#F5F5F7")
     }
