@@ -62,6 +62,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.rahuldebnath.hypershield.data.CapsuleCompactMode
 import com.rahuldebnath.hypershield.data.ChargingGlowMode
 import com.rahuldebnath.hypershield.data.HyperShieldSettingsState
 import com.rahuldebnath.hypershield.hardware.BatteryTelemetry
@@ -411,6 +412,7 @@ fun SmartChargingAlarmDetailScreen(
 fun LiveChargingCapsuleDetailScreen(
     battery: BatteryTelemetry,
     enabled: Boolean,
+    capsuleCompactMode: CapsuleCompactMode = CapsuleCompactMode.WATT_ONLY,
     chargingGlowMode: ChargingGlowMode,
     capsuleWidthDp: Int = HyperShieldSettingsState.DEFAULT_CHARGING_CAPSULE_WIDTH_DP,
     capsuleHeightDp: Int = HyperShieldSettingsState.DEFAULT_CHARGING_CAPSULE_HEIGHT_DP,
@@ -418,6 +420,7 @@ fun LiveChargingCapsuleDetailScreen(
     hasPostNotifications: Boolean,
     needsPromotedPermission: Boolean,
     onToggleEnabled: (Boolean) -> Unit,
+    onSelectCapsuleCompactMode: (CapsuleCompactMode) -> Unit = {},
     onSelectChargingGlowMode: (ChargingGlowMode) -> Unit,
     onPreviewCapsuleAppearance: (Int, Int, Int) -> Unit = { _, _, _ -> },
     onChangeCapsuleWidthDp: (Int) -> Unit = {},
@@ -626,6 +629,114 @@ fun LiveChargingCapsuleDetailScreen(
                                 style = MaterialTheme.typography.labelMedium,
                                 color = TextSecondary,
                             )
+                        }
+                    }
+                }
+            }
+        }
+
+        // Capsule Pill Width Selector Card (AMOLED Ghost Glass)
+        item {
+            LiquidGlassCard(
+                modifier = Modifier.testTag("capsule_pill_width_card"),
+                accentGlowColor = if (enabled) HyperChargingGreen else null,
+                contentPadding = 18.dp,
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(3.dp),
+                    ) {
+                        Text(
+                            text = "Capsule Pill Width",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = TextPrimary,
+                            fontWeight = FontWeight.Bold,
+                        )
+                        Text(
+                            text = "Choose how much text appears inside the status bar pill while charging.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = TextSecondary,
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(8.dp))
+                    StatusPill(
+                        text = if (battery.isCharging) {
+                            if (capsuleCompactMode == CapsuleCompactMode.WATT_ONLY) wattageText else "${HardwareTelemetry.formatCompactWattsValue(battery.livePowerWatts)}W•${battery.levelPercent}%"
+                        } else {
+                            capsuleCompactMode.previewText
+                        },
+                        accentColor = HyperChargingGreen,
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(14.dp))
+
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    CapsuleCompactMode.entries.forEach { mode ->
+                        val selected = capsuleCompactMode == mode
+                        Surface(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 56.dp)
+                                .clip(RoundedCornerShape(16.dp))
+                                .clickable { onSelectCapsuleCompactMode(mode) }
+                                .testTag("capsule_width_option_${mode.id.lowercase(Locale.US)}"),
+                            shape = RoundedCornerShape(16.dp),
+                            color = if (selected) HyperChargingGreen.copy(alpha = 0.14f) else ObsidianInnerRow,
+                            border = BorderStroke(
+                                width = 1.dp,
+                                color = if (selected) HyperChargingGreen.copy(alpha = 0.52f) else ObsidianBorder,
+                            ),
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                Column(
+                                    modifier = Modifier.weight(1f),
+                                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                                ) {
+                                    Text(
+                                        text = mode.label,
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = if (selected) HyperChargingGreen else TextPrimary,
+                                        fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold,
+                                    )
+                                    Text(
+                                        text = mode.subtitle,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = TextSecondary,
+                                    )
+                                }
+                                Spacer(modifier = Modifier.width(10.dp))
+                                Surface(
+                                    shape = RoundedCornerShape(999.dp),
+                                    color = if (selected) HyperChargingGreen.copy(alpha = 0.18f) else Color.Transparent,
+                                    border = BorderStroke(
+                                        1.dp,
+                                        if (selected) HyperChargingGreen.copy(alpha = 0.55f) else ObsidianBorder,
+                                    ),
+                                ) {
+                                    Text(
+                                        text = mode.previewText,
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            fontFamily = JetBrainsMonoFontFamily,
+                                            fontWeight = FontWeight.Bold,
+                                        ),
+                                        color = if (selected) HyperChargingGreen else TextSecondary,
+                                        maxLines = 1,
+                                    )
+                                }
+                            }
                         }
                     }
                 }

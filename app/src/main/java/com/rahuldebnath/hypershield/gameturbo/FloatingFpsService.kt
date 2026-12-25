@@ -60,6 +60,7 @@ import androidx.core.content.ContextCompat
 import com.example.MainActivity
 import com.example.R
 import com.rahuldebnath.hypershield.data.CallBlockTarget
+import com.rahuldebnath.hypershield.data.CapsuleCompactMode
 import com.rahuldebnath.hypershield.data.ChargingGlowMode
 import com.rahuldebnath.hypershield.data.CrosshairStyle
 import com.rahuldebnath.hypershield.data.FpsOverlayPreset
@@ -166,6 +167,7 @@ class FloatingFpsService : Service() {
     private var smartChargeAlarmEnabled: Boolean = false
     private var smartChargeTargetPercent: Int = HyperShieldSettingsState.DEFAULT_SMART_CHARGE_TARGET_PERCENT
     private var liveChargingCapsuleEnabled: Boolean = true
+    private var capsuleCompactMode: CapsuleCompactMode = CapsuleCompactMode.WATT_ONLY
     private var chargingGlowMode: ChargingGlowMode = ChargingGlowMode.BURST
     private var chargingCapsuleWidthDp: Int = HyperShieldSettingsState.DEFAULT_CHARGING_CAPSULE_WIDTH_DP
     private var chargingCapsuleHeightDp: Int = HyperShieldSettingsState.DEFAULT_CHARGING_CAPSULE_HEIGHT_DP
@@ -201,6 +203,7 @@ class FloatingFpsService : Service() {
 
     // Real Live TCP Network Ping (ms) Engine
     private var pingPollJob: Job? = null
+    private var chargingCapsulePollJob: Job? = null
     @Volatile
     private var latestPingMs: Int = PING_UNMEASURED
 
@@ -772,6 +775,7 @@ class FloatingFpsService : Service() {
             val stored = readPersistedSettings() ?: return@launch
             applySettingsState(stored)
             hasLoadedInitialState = true
+            startChargingCapsulePolling()
         }
     }
 
@@ -1005,10 +1009,12 @@ class FloatingFpsService : Service() {
         if (intent.hasExtra(EXTRA_LIVE_CAPSULE_ENABLED)) {
             val nextCapsuleEnabled = intent.getBooleanExtra(EXTRA_LIVE_CAPSULE_ENABLED, liveChargingCapsuleEnabled)
             if (liveChargingCapsuleEnabled && !nextCapsuleEnabled) {
-                LiveChargingCapsuleManager.clear(this)
-                ChargingGlowOverlay.clear(this)
+                LiveChargingCapsuleManager.clearAllChargingUi(this)
             }
             liveChargingCapsuleEnabled = nextCapsuleEnabled
+        }
+        intent.getStringExtra(EXTRA_CAPSULE_COMPACT_MODE)?.let {
+            capsuleCompactMode = CapsuleCompactMode.fromId(it)
         }
         intent.getStringExtra(EXTRA_CHARGING_GLOW_MODE)?.let {
             chargingGlowMode = ChargingGlowMode.fromId(it)
@@ -1082,10 +1088,41 @@ class FloatingFpsService : Service() {
         updateCrosshairWindow()
     }
 
+    private fun startChargingCapsulePolling() {
+        if (chargingCapsulePollJob?.isActive == true) return
+        chargingCapsulePollJob = serviceScope.launch(Dispatchers.IO) {
+            while (isActive) {
+                val pm = getSystemService(Context.POWER_SERVICE) as? PowerManager
+                val screenOn = runCatching { pm?.isInteractive ?: true }.getOrDefault(true)
+                val actuallyCharging = LiveChargingCapsuleManager.isActuallyCharging(this@FloatingFpsService)
+                if (!actuallyCharging) {
+                    LiveChargingCapsuleManager.clearAllChargingUi(this@FloatingFpsService)
+                } else if (screenOn && (liveChargingCapsuleEnabled || smartChargeAlarmEnabled)) {
+                    val battery = HardwareTelemetry.getBatteryTelemetry(this@FloatingFpsService)
+                    SmartChargingMonitor.evaluate(
+                        context = this@FloatingFpsService,
+                        battery = battery,
+                        enabled = smartChargeAlarmEnabled,
+                        targetPercent = smartChargeTargetPercent,
+                        liveChargingCapsuleEnabled = liveChargingCapsuleEnabled,
+                        capsuleCompactMode = capsuleCompactMode,
+                        chargingGlowMode = chargingGlowMode,
+                        capsuleWidthDp = chargingCapsuleWidthDp,
+                        capsuleHeightDp = chargingCapsuleHeightDp,
+                        capsuleTopOffsetDp = chargingCapsuleTopOffsetDp,
+                    )
+                }
+                delay(3_000L)
+            }
+        }
+    }
+
     override fun onDestroy() {
         finishActiveGameSession()
         stopPingPolling()
         stopShizukuPolling()
+        chargingCapsulePollJob?.cancel()
+        chargingCapsulePollJob = null
         detachCrosshairOverlay()
         cancelOverlayAnimators()
         reloadJob?.cancel()
@@ -1200,6 +1237,7 @@ class FloatingFpsService : Service() {
         smartChargeAlarmEnabled = state.smartChargeAlarmEnabled
         smartChargeTargetPercent = state.smartChargeTargetPercent
         liveChargingCapsuleEnabled = state.liveChargingCapsuleEnabled
+        capsuleCompactMode = state.capsuleCompactMode
         chargingGlowMode = state.chargingGlowMode
         chargingCapsuleWidthDp = state.chargingCapsuleWidthDp.coerceIn(
             HyperShieldSettingsState.MIN_CHARGING_CAPSULE_WIDTH_DP,
@@ -2908,6 +2946,7 @@ class FloatingFpsService : Service() {
                 enabled = smartChargeAlarmEnabled,
                 targetPercent = smartChargeTargetPercent,
                 liveChargingCapsuleEnabled = liveChargingCapsuleEnabled,
+                capsuleCompactMode = capsuleCompactMode,
                 chargingGlowMode = chargingGlowMode,
                 capsuleWidthDp = chargingCapsuleWidthDp,
                 capsuleHeightDp = chargingCapsuleHeightDp,
@@ -3203,6 +3242,7 @@ class FloatingFpsService : Service() {
         const val EXTRA_SMART_CHARGE_ENABLED = "extra_smart_charge_enabled"
         const val EXTRA_SMART_CHARGE_TARGET = "extra_smart_charge_target"
         const val EXTRA_LIVE_CAPSULE_ENABLED = "extra_live_capsule_enabled"
+        const val EXTRA_CAPSULE_COMPACT_MODE = "extra_capsule_compact_mode"
         const val EXTRA_CHARGING_GLOW_MODE = "extra_charging_glow_mode"
         const val EXTRA_CHARGING_CAPSULE_WIDTH_DP = "extra_charging_capsule_width_dp"
         const val EXTRA_CHARGING_CAPSULE_HEIGHT_DP = "extra_charging_capsule_height_dp"
@@ -3392,6 +3432,7 @@ class FloatingFpsService : Service() {
                 putExtra(EXTRA_SMART_CHARGE_ENABLED, state.smartChargeAlarmEnabled)
                 putExtra(EXTRA_SMART_CHARGE_TARGET, state.smartChargeTargetPercent)
                 putExtra(EXTRA_LIVE_CAPSULE_ENABLED, state.liveChargingCapsuleEnabled)
+                putExtra(EXTRA_CAPSULE_COMPACT_MODE, state.capsuleCompactMode.id)
                 putExtra(EXTRA_CHARGING_GLOW_MODE, state.chargingGlowMode.id)
                 putExtra(EXTRA_CHARGING_CAPSULE_WIDTH_DP, state.chargingCapsuleWidthDp)
                 putExtra(EXTRA_CHARGING_CAPSULE_HEIGHT_DP, state.chargingCapsuleHeightDp)

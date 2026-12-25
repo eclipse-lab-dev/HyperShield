@@ -48,6 +48,7 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.rahuldebnath.hypershield.data.CapsuleCompactMode
 import com.rahuldebnath.hypershield.data.ChargingGlowMode
 import com.rahuldebnath.hypershield.data.HyperShieldSettingsState
 import com.rahuldebnath.hypershield.hardware.BatteryTelemetry
@@ -88,6 +89,7 @@ fun BatteryScreen(
     onToggleSmartChargeAlarm: (Boolean) -> Unit,
     onSelectSmartChargeTarget: (Int) -> Unit,
     onToggleLiveChargingCapsule: (Boolean) -> Unit = {},
+    onSelectCapsuleCompactMode: (CapsuleCompactMode) -> Unit = {},
     onSelectChargingGlowMode: (ChargingGlowMode) -> Unit = {},
     onPreviewChargingCapsuleAppearance: (Int, Int, Int) -> Unit = { _, _, _ -> },
     onChangeChargingCapsuleWidthDp: (Int) -> Unit = {},
@@ -190,6 +192,7 @@ fun BatteryScreen(
                 LiveChargingCapsuleDetailScreen(
                     battery = battery,
                     enabled = settings.liveChargingCapsuleEnabled,
+                    capsuleCompactMode = settings.capsuleCompactMode,
                     chargingGlowMode = settings.chargingGlowMode,
                     capsuleWidthDp = settings.chargingCapsuleWidthDp,
                     capsuleHeightDp = settings.chargingCapsuleHeightDp,
@@ -200,6 +203,7 @@ fun BatteryScreen(
                         if (nextEnabled) requestNotificationPermissionIfNeeded()
                         onToggleLiveChargingCapsule(nextEnabled)
                     },
+                    onSelectCapsuleCompactMode = onSelectCapsuleCompactMode,
                     onSelectChargingGlowMode = onSelectChargingGlowMode,
                     onPreviewCapsuleAppearance = onPreviewChargingCapsuleAppearance,
                     onChangeCapsuleWidthDp = onChangeChargingCapsuleWidthDp,

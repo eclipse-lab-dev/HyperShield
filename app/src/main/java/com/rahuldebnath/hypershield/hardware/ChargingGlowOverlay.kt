@@ -118,11 +118,13 @@ object ChargingGlowOverlay {
         lastIsCharging = true
         storeDimensions(widthDp, heightDp, topOffsetDp)
 
-        if (!capsuleEnabled ||
+        if (!LiveChargingCapsuleManager.isActuallyCharging(appContext) ||
+            !capsuleEnabled ||
             mode == ChargingGlowMode.OFF ||
             !LiveCapsuleSupport.isSupported(appContext) ||
             !canDrawOverlaySafely(appContext)
         ) {
+            lastIsCharging = false
             clear(appContext)
             return
         }
@@ -170,7 +172,7 @@ object ChargingGlowOverlay {
         lastMode = mode
         val dimensionsChanged = storeDimensions(widthDp, heightDp, topOffsetDp)
 
-        if (!battery.isCharging) {
+        if (!battery.isCharging || !LiveChargingCapsuleManager.isActuallyCharging(appContext)) {
             lastIsCharging = false
             clear(appContext)
             return
@@ -257,7 +259,8 @@ object ChargingGlowOverlay {
             return
         }
 
-        val isCharging = battery?.isCharging == true
+        val isCharging = battery?.isCharging == true &&
+            LiveChargingCapsuleManager.isActuallyCharging(appContext)
         lastIsCharging = isCharging
         if (!isCharging ||
             !LiveCapsuleSupport.isSupported(appContext) ||
@@ -579,6 +582,11 @@ object ChargingGlowOverlay {
                         detachViewOnly()
                     }
                     Intent.ACTION_SCREEN_ON -> {
+                        if (!LiveChargingCapsuleManager.isActuallyCharging(appCtx)) {
+                            lastIsCharging = false
+                            clear(appCtx)
+                            return
+                        }
                         if (lastIsCharging &&
                             lastCapsuleEnabled &&
                             lastMode == ChargingGlowMode.CONTINUOUS &&

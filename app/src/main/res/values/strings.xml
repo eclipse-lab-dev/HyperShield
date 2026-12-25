@@ -22,6 +22,10 @@
     <string name="game_session_channel_desc">Posts post-game FPS and thermal summaries after finishing a selected game</string>
     <string name="live_capsule_channel_name">Live Charging Capsule</string>
     <string name="live_capsule_channel_desc">Shows live charging speed, battery percentage, and temperature in supported system status bar capsules while charging</string>
+    <string name="charging_service_channel_name">Charging Telemetry Monitor</string>
+    <string name="charging_service_channel_desc">Keeps live charging wattage and battery percentage updated while plugged in</string>
+    <string name="charging_service_notification_title">Monitoring live charging speed</string>
+    <string name="charging_service_notification_text">Updating capsule telemetry while charger is connected</string>
     <string name="hud_resume_notification_title">Tap to restore HyperShield HUD</string>
     <string name="hud_resume_notification_text">HyperShield HUD paused after restart — tap to restore your overlay</string>
 </resources>

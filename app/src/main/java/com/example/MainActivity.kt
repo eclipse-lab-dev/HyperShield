@@ -11,6 +11,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.rahuldebnath.hypershield.gameturbo.FloatingFpsService
+import com.rahuldebnath.hypershield.hardware.ChargingCapsuleService
+import com.rahuldebnath.hypershield.hardware.LiveChargingCapsuleManager
 import com.rahuldebnath.hypershield.hardware.ShortcutHelper
 import com.rahuldebnath.hypershield.remote.EclipseRemoteManager
 import com.rahuldebnath.hypershield.ui.HyperShieldApp
@@ -44,6 +46,12 @@ class MainActivity : ComponentActivity() {
         super.onResume()
         EclipseRemoteManager.refresh(applicationContext)
         FloatingFpsService.ensureSyncedWithPreferences(applicationContext)
+        if (!LiveChargingCapsuleManager.isActuallyCharging(applicationContext)) {
+            LiveChargingCapsuleManager.clearAllChargingUi(applicationContext)
+            ChargingCapsuleService.stop(applicationContext)
+        } else {
+            ChargingCapsuleService.syncFromPreferences(applicationContext, forceUpdate = false)
+        }
     }
 
     override fun onNewIntent(intent: Intent) {

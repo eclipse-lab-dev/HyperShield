@@ -63,6 +63,30 @@ enum class ChargingGlowMode(
     }
 }
 
+enum class CapsuleCompactMode(
+    val id: String,
+    val label: String,
+    val subtitle: String,
+    val previewText: String,
+) {
+    WATT_ONLY(
+        id = "WATT_ONLY",
+        label = "Compact (7.8W)",
+        subtitle = "Keeps dual-SIM signal bars visible",
+        previewText = "7.8W",
+    ),
+    WATT_AND_PERCENT(
+        id = "WATT_AND_PERCENT",
+        label = "Detailed (7.8W•39%)",
+        subtitle = "Shows wattage and percent inside the pill",
+        previewText = "7.8W•39%",
+    );
+
+    companion object {
+        fun fromId(id: String?): CapsuleCompactMode = entries.firstOrNull { it.id == id } ?: WATT_ONLY
+    }
+}
+
 enum class CallBlockTarget(
     val id: String,
     val label: String,
@@ -204,6 +228,7 @@ data class HyperShieldSettingsState(
     val gameSessions: List<GameSessionRecord> = emptyList(),
     val customPrivateDns: String = "",
     val liveChargingCapsuleEnabled: Boolean = true,
+    val capsuleCompactMode: CapsuleCompactMode = CapsuleCompactMode.WATT_ONLY,
     val chargingGlowMode: ChargingGlowMode = ChargingGlowMode.BURST,
     val chargingCapsuleWidthDp: Int = DEFAULT_CHARGING_CAPSULE_WIDTH_DP,
     val chargingCapsuleHeightDp: Int = DEFAULT_CHARGING_CAPSULE_HEIGHT_DP,
@@ -356,6 +381,7 @@ class HyperShieldPreferences(private val context: Context) {
         val GAME_SESSIONS_JSON = stringPreferencesKey("game_sessions_json")
         val CUSTOM_PRIVATE_DNS = stringPreferencesKey("custom_private_dns")
         val LIVE_CHARGING_CAPSULE_ENABLED = booleanPreferencesKey("live_charging_capsule_enabled")
+        val CAPSULE_COMPACT_MODE = stringPreferencesKey("capsule_compact_mode")
         val CHARGING_GLOW_MODE = stringPreferencesKey("charging_glow_mode")
         val CHARGING_CAPSULE_WIDTH_DP = intPreferencesKey("charging_capsule_width_dp")
         val CHARGING_CAPSULE_HEIGHT_DP = intPreferencesKey("charging_capsule_height_dp")
@@ -500,6 +526,7 @@ class HyperShieldPreferences(private val context: Context) {
             gameSessions = parseGameSessionsJson(prefs[Keys.GAME_SESSIONS_JSON]),
             customPrivateDns = prefs[Keys.CUSTOM_PRIVATE_DNS]?.trim().orEmpty(),
             liveChargingCapsuleEnabled = prefs[Keys.LIVE_CHARGING_CAPSULE_ENABLED] ?: true,
+            capsuleCompactMode = CapsuleCompactMode.fromId(prefs[Keys.CAPSULE_COMPACT_MODE]),
             chargingGlowMode = ChargingGlowMode.fromId(prefs[Keys.CHARGING_GLOW_MODE]),
             chargingCapsuleWidthDp = (prefs[Keys.CHARGING_CAPSULE_WIDTH_DP]
                 ?: HyperShieldSettingsState.DEFAULT_CHARGING_CAPSULE_WIDTH_DP)
@@ -806,6 +833,12 @@ class HyperShieldPreferences(private val context: Context) {
     suspend fun setLiveChargingCapsuleEnabled(enabled: Boolean) {
         context.hyperShieldDataStore.edit { prefs ->
             prefs[Keys.LIVE_CHARGING_CAPSULE_ENABLED] = enabled
+        }
+    }
+
+    suspend fun setCapsuleCompactMode(mode: CapsuleCompactMode) {
+        context.hyperShieldDataStore.edit { prefs ->
+            prefs[Keys.CAPSULE_COMPACT_MODE] = mode.id
         }
     }
 

@@ -14,6 +14,7 @@ import android.os.VibratorManager
 import androidx.core.app.NotificationCompat
 import com.example.MainActivity
 import com.example.R
+import com.rahuldebnath.hypershield.data.CapsuleCompactMode
 import com.rahuldebnath.hypershield.data.ChargingGlowMode
 
 /**
@@ -37,6 +38,7 @@ object SmartChargingMonitor {
         enabled: Boolean,
         targetPercent: Int,
         liveChargingCapsuleEnabled: Boolean = true,
+        capsuleCompactMode: CapsuleCompactMode = CapsuleCompactMode.WATT_ONLY,
         chargingGlowMode: ChargingGlowMode = ChargingGlowMode.BURST,
         capsuleWidthDp: Int = com.rahuldebnath.hypershield.data.HyperShieldSettingsState.DEFAULT_CHARGING_CAPSULE_WIDTH_DP,
         capsuleHeightDp: Int = com.rahuldebnath.hypershield.data.HyperShieldSettingsState.DEFAULT_CHARGING_CAPSULE_HEIGHT_DP,
@@ -44,10 +46,19 @@ object SmartChargingMonitor {
     ) {
         runCatching {
             val appContext = context.applicationContext ?: context
+            val isActuallyCharging = LiveChargingCapsuleManager.isActuallyCharging(appContext)
+            if (!isActuallyCharging) {
+                LiveChargingCapsuleManager.clearAllChargingUi(appContext)
+                notifiedForCurrentCycle = false
+                lastNotifiedTargetPercent = -1
+                return
+            }
+
             LiveChargingCapsuleManager.onBatteryUpdate(
                 context = appContext,
                 battery = battery,
                 enabled = liveChargingCapsuleEnabled,
+                compactMode = capsuleCompactMode,
             )
             ChargingGlowOverlay.onBatteryUpdate(
                 context = appContext,

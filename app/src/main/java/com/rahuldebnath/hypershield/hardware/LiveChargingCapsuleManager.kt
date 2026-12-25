@@ -24,6 +24,7 @@ import android.util.LruCache
 import androidx.core.content.ContextCompat
 import com.example.MainActivity
 import com.example.R
+import com.rahuldebnath.hypershield.data.CapsuleCompactMode
 import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -33,16 +34,17 @@ import org.json.JSONObject
  * Manages the Live Charging Capsule ongoing notification on supported devices
  * (Android 16+ Promoted Live Updates and HyperOS 3+ native capsules).
  *
- * Uses balanced left/right capsule info, fixed session timestamps + 5s / >=0.5W throttling
- * so it never steals focus from music/media, real charging speed tiers, session peak wattage,
+ * Uses a strict sticky ACTION_BATTERY_CHANGED unplug guard, balanced left/right
+ * cutout split info, fixed session timestamps + 3s / >=0.3W throttling so it never
+ * steals focus from music/media, real charging speed tiers, session peak wattage,
  * and negotiated max wattage.
  */
 object LiveChargingCapsuleManager {
 
     private const val CHANNEL_ID = "hypershield_live_charging_capsule"
     private const val NOTIFICATION_ID = 2096
-    private const val UPDATE_THROTTLE_MS = 5_000L
-    private const val MIN_WATT_DELTA_TO_UPDATE = 0.5f
+    private const val UPDATE_THROTTLE_MS = 3_000L
+    private const val MIN_WATT_DELTA_TO_UPDATE = 0.3f
     private const val EXTRA_REQUEST_PROMOTED_ONGOING = "android.requestPromotedOngoing"
     private const val FOCUS_PIC_KEY_SHIELD = "charging_shield"
 
@@ -70,6 +72,38 @@ object LiveChargingCapsuleManager {
     @Volatile
     private var lastPostedAccentColor: Int = COLOR_CHARGING_GREEN
 
+    @Volatile
+    private var lastCompactMode: CapsuleCompactMode = CapsuleCompactMode.WATT_ONLY
+
+    @Volatile
+    private var lastPostedCompactMode: CapsuleCompactMode = CapsuleCompactMode.WATT_ONLY
+
+    /**
+     * Strict real-time charging check directly against the sticky ACTION_BATTERY_CHANGED intent.
+     * Prevents stale capsules or glow overlays from ever lingering after unplugging.
+     */
+    fun isActuallyCharging(context: Context): Boolean {
+        val appContext = context.applicationContext ?: context
+        val stickyIntent = runCatching {
+            appContext.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+        }.getOrNull() ?: return false
+        val plugged = stickyIntent.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0)
+        val status = stickyIntent.getIntExtra(BatteryManager.EXTRA_STATUS, -1)
+        return plugged != 0 && (
+            status == BatteryManager.BATTERY_STATUS_CHARGING ||
+                status == BatteryManager.BATTERY_STATUS_FULL
+            )
+    }
+
+    /**
+     * Immediately clears the capsule notification, glow overlay, and session peak wattage.
+     */
+    fun clearAllChargingUi(context: Context) {
+        val appContext = context.applicationContext ?: context
+        clear(appContext)
+        ChargingGlowOverlay.onPowerDisconnected(appContext)
+    }
+
     fun resolveAccentColor(watts: Float, tempC: Float): Pair<Int, String> =
         if (tempC >= 42.0f) {
             COLOR_WARM_AMBER to "#F59E0B"
@@ -81,9 +115,11 @@ object LiveChargingCapsuleManager {
         context: Context,
         battery: BatteryTelemetry? = null,
         enabled: Boolean = true,
+        compactMode: CapsuleCompactMode = lastCompactMode,
         forceUpdate: Boolean = false,
     ): Boolean = runCatching {
         val appContext = context.applicationContext ?: return@runCatching false
+        lastCompactMode = compactMode
         if (!LiveCapsuleSupport.isSupported(appContext)) {
             return@runCatching false
         }
@@ -92,9 +128,14 @@ object LiveChargingCapsuleManager {
             return@runCatching false
         }
 
+        if (!isActuallyCharging(appContext)) {
+            clearAllChargingUi(appContext)
+            return@runCatching false
+        }
+
         val liveSnapshot = readLiveChargingSnapshot(appContext, battery)
         if (!liveSnapshot.isCharging) {
-            clear(appContext)
+            clearAllChargingUi(appContext)
             return@runCatching false
         }
 
@@ -104,12 +145,14 @@ object LiveChargingCapsuleManager {
         val wattsDelta = abs(liveSnapshot.watts - lastPostedWatts)
         val currentAccent = resolveAccentColor(liveSnapshot.watts, liveSnapshot.tempC).first
         val accentChanged = currentAccent != lastPostedAccentColor
+        val compactModeChanged = compactMode != lastPostedCompactMode
         val significantChange = percentChanged ||
             lastPostedWatts < 0f ||
             wattsDelta >= MIN_WATT_DELTA_TO_UPDATE ||
-            accentChanged
+            accentChanged ||
+            compactModeChanged
 
-        if (!forceUpdate && isCapsuleActive) {
+        if (!forceUpdate && !compactModeChanged && isCapsuleActive) {
             if (elapsedSinceLast < UPDATE_THROTTLE_MS || !significantChange) {
                 return@runCatching true
             }
@@ -118,6 +161,7 @@ object LiveChargingCapsuleManager {
         postOrUpdateCapsule(
             context = appContext,
             snapshot = liveSnapshot,
+            compactMode = compactMode,
             nowElapsed = nowElapsed,
         )
     }.getOrDefault(false)
@@ -125,14 +169,24 @@ object LiveChargingCapsuleManager {
     fun showPreview(
         context: Context,
         battery: BatteryTelemetry? = null,
+        compactMode: CapsuleCompactMode = lastCompactMode,
     ): Boolean = runCatching {
         val appContext = context.applicationContext ?: return@runCatching false
+        lastCompactMode = compactMode
         if (!LiveCapsuleSupport.isSupported(appContext)) return@runCatching false
+        if (!isActuallyCharging(appContext)) {
+            clearAllChargingUi(appContext)
+            return@runCatching false
+        }
         val liveSnapshot = readLiveChargingSnapshot(appContext, battery)
-        if (!liveSnapshot.isCharging) return@runCatching false
+        if (!liveSnapshot.isCharging) {
+            clearAllChargingUi(appContext)
+            return@runCatching false
+        }
         postOrUpdateCapsule(
             context = appContext,
             snapshot = liveSnapshot,
+            compactMode = compactMode,
             nowElapsed = SystemClock.elapsedRealtime(),
         )
     }.getOrDefault(false)
@@ -140,9 +194,6 @@ object LiveChargingCapsuleManager {
     fun clear(context: Context) {
         val appContext = context.applicationContext ?: context
         HardwareTelemetry.resetChargingSessionPeak()
-        if (!isCapsuleActive && lastPostedPercent == -1 && sessionStartTimeMs == 0L) {
-            if (!runCatching { LiveCapsuleSupport.isSupported(appContext) }.getOrDefault(false)) return
-        }
         runCatching {
             val nm = appContext.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
             nm?.cancel(NOTIFICATION_ID)
@@ -176,33 +227,25 @@ object LiveChargingCapsuleManager {
             context.getSystemService(Context.BATTERY_SERVICE) as? BatteryManager
         }.getOrNull()
 
-        val status = intent?.getIntExtra(
-            BatteryManager.EXTRA_STATUS,
-            BatteryManager.BATTERY_STATUS_UNKNOWN,
-        ) ?: BatteryManager.BATTERY_STATUS_UNKNOWN
+        val status = intent?.getIntExtra(BatteryManager.EXTRA_STATUS, -1) ?: -1
         val plugged = intent?.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) ?: 0
 
-        val isCharging = when (status) {
-            BatteryManager.BATTERY_STATUS_DISCHARGING,
-            BatteryManager.BATTERY_STATUS_NOT_CHARGING,
-            -> false
-            BatteryManager.BATTERY_STATUS_CHARGING,
-            BatteryManager.BATTERY_STATUS_FULL,
-            -> true
-            else -> plugged != 0 || (fallback?.isCharging == true)
-        }
+        val isCharging = plugged != 0 && (
+            status == BatteryManager.BATTERY_STATUS_CHARGING ||
+                status == BatteryManager.BATTERY_STATUS_FULL
+            )
 
+        val intentLevel = intent?.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) ?: -1
+        val intentScale = intent?.getIntExtra(BatteryManager.EXTRA_SCALE, 100) ?: 100
         val capProp = runCatching {
             batteryManager?.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY) ?: Int.MIN_VALUE
         }.getOrDefault(Int.MIN_VALUE)
-        val intentLevel = intent?.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) ?: -1
-        val intentScale = intent?.getIntExtra(BatteryManager.EXTRA_SCALE, 100) ?: 100
-        val intentPercent = if (intentLevel >= 0 && intentScale > 0) {
-            ((intentLevel * 100f) / intentScale).roundToInt().coerceIn(0, 100)
-        } else {
-            fallback?.levelPercent ?: 0
+        val percent = when {
+            intentLevel >= 0 && intentScale > 0 ->
+                ((intentLevel * 100f) / intentScale).roundToInt().coerceIn(0, 100)
+            capProp in 0..100 -> capProp
+            else -> (fallback?.levelPercent ?: 0).coerceIn(0, 100)
         }
-        val percent = if (capProp in 0..100) capProp else intentPercent
 
         val rawVoltage = intent?.getIntExtra(BatteryManager.EXTRA_VOLTAGE, 0) ?: 0
         val voltageMv = when {
@@ -215,13 +258,14 @@ object LiveChargingCapsuleManager {
         val rawCurrent = runCatching {
             batteryManager?.getIntProperty(BatteryManager.BATTERY_PROPERTY_CURRENT_NOW) ?: Int.MIN_VALUE
         }.getOrDefault(Int.MIN_VALUE)
-        val currentMa = when {
-            rawCurrent == Int.MIN_VALUE || rawCurrent == 0 -> abs(fallback?.currentMa ?: 0f)
-            abs(rawCurrent) > 20_000 -> abs(rawCurrent / 1000f)
-            else -> abs(rawCurrent.toFloat())
+        val currentAmps = when {
+            rawCurrent == Int.MIN_VALUE || rawCurrent == 0 ->
+                abs(fallback?.currentMa ?: 0f) / 1_000.0
+            abs(rawCurrent) > 20_000 -> abs(rawCurrent.toDouble()) / 1_000_000.0
+            else -> abs(rawCurrent.toDouble()) / 1_000.0
         }
-        val computedWatts = if (voltageMv > 0 && currentMa > 0f) {
-            (voltageMv * currentMa) / 1_000_000f
+        val computedWatts = if (voltageMv > 0 && currentAmps > 0.0) {
+            (currentAmps * (voltageMv.toDouble() / 1_000.0)).toFloat()
         } else {
             fallback?.livePowerWatts?.coerceAtLeast(0f) ?: 0f
         }.coerceAtLeast(0f)
@@ -260,6 +304,7 @@ object LiveChargingCapsuleManager {
     private fun postOrUpdateCapsule(
         context: Context,
         snapshot: ChargingCapsuleSnapshot,
+        compactMode: CapsuleCompactMode,
         nowElapsed: Long,
     ): Boolean {
         if (!LiveCapsuleSupport.hasPostNotificationPermission(context)) {
@@ -286,7 +331,10 @@ object LiveChargingCapsuleManager {
 
             val titleText = "${snapshot.speedTier} • ${snapshot.percent}%"
             val subtitleText = "$wattageText • Peak $peakText • $tempText$maxSegment"
-            val shortChipText = "${wattCompact}W•${snapshot.percent}%"
+            val shortChipText = when (compactMode) {
+                CapsuleCompactMode.WATT_ONLY -> wattageText
+                CapsuleCompactMode.WATT_AND_PERCENT -> "${wattCompact}W•${snapshot.percent}%"
+            }
 
             val (accentColor, accentHex) = resolveAccentColor(snapshot.watts, snapshot.tempC)
             val glowingShieldBitmap = getOrCreateGlowingShieldBitmap(context, accentColor)
@@ -355,6 +403,7 @@ object LiveChargingCapsuleManager {
             lastPostedPercent = snapshot.percent
             lastPostedWatts = snapshot.watts
             lastPostedAccentColor = accentColor
+            lastPostedCompactMode = compactMode
             true
         }.getOrDefault(false)
     }

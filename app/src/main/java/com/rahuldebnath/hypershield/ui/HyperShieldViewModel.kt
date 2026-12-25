@@ -10,6 +10,7 @@ import android.os.PowerManager
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.rahuldebnath.hypershield.data.CallBlockTarget
+import com.rahuldebnath.hypershield.data.CapsuleCompactMode
 import com.rahuldebnath.hypershield.data.ChargingGlowMode
 import com.rahuldebnath.hypershield.data.CrosshairStyle
 import com.rahuldebnath.hypershield.data.FpsOverlayPreset
@@ -22,6 +23,7 @@ import com.rahuldebnath.hypershield.data.ShieldOrbSlot
 import com.rahuldebnath.hypershield.gameturbo.FloatingFpsService
 import com.rahuldebnath.hypershield.hardware.AuditedAppEntry
 import com.rahuldebnath.hypershield.hardware.BatteryTelemetry
+import com.rahuldebnath.hypershield.hardware.ChargingCapsuleService
 import com.rahuldebnath.hypershield.hardware.ChargingGlowOverlay
 import com.rahuldebnath.hypershield.hardware.CleanableFileItem
 import com.rahuldebnath.hypershield.hardware.DeviceHardwareInfo
@@ -215,8 +217,9 @@ class HyperShieldViewModel(application: Application) : AndroidViewModel(applicat
             val action = intent?.action
             if (action == Intent.ACTION_POWER_DISCONNECTED) {
                 HardwareTelemetry.resetChargingSessionPeak()
-                LiveChargingCapsuleManager.clear(appContext)
-                ChargingGlowOverlay.onPowerDisconnected(appContext)
+                LiveChargingCapsuleManager.clearAllChargingUi(appContext)
+                SmartChargingMonitor.resetCycle()
+                ChargingCapsuleService.stop(appContext)
             } else if (action == Intent.ACTION_POWER_CONNECTED) {
                 HardwareTelemetry.resetChargingSessionPeak()
             }
@@ -224,11 +227,17 @@ class HyperShieldViewModel(application: Application) : AndroidViewModel(applicat
             _batteryTelemetry.value = battery
             _isPowerSaveMode.value = HardwareTelemetry.isPowerSaveMode(appContext)
             val currentSettings = settings.value
+            if (!LiveChargingCapsuleManager.isActuallyCharging(appContext)) {
+                LiveChargingCapsuleManager.clearAllChargingUi(appContext)
+                ChargingCapsuleService.stop(appContext)
+                return
+            }
             if (action == Intent.ACTION_POWER_CONNECTED) {
                 LiveChargingCapsuleManager.onBatteryUpdate(
                     context = appContext,
                     battery = battery,
                     enabled = currentSettings.liveChargingCapsuleEnabled,
+                    compactMode = currentSettings.capsuleCompactMode,
                     forceUpdate = true,
                 )
                 ChargingGlowOverlay.onPowerConnected(
@@ -240,6 +249,7 @@ class HyperShieldViewModel(application: Application) : AndroidViewModel(applicat
                     heightDp = currentSettings.chargingCapsuleHeightDp,
                     topOffsetDp = currentSettings.chargingCapsuleTopOffsetDp,
                 )
+                ChargingCapsuleService.sync(appContext, currentSettings, forceUpdate = true)
             }
             SmartChargingMonitor.evaluate(
                 context = appContext,
@@ -247,6 +257,7 @@ class HyperShieldViewModel(application: Application) : AndroidViewModel(applicat
                 enabled = currentSettings.smartChargeAlarmEnabled,
                 targetPercent = currentSettings.smartChargeTargetPercent,
                 liveChargingCapsuleEnabled = currentSettings.liveChargingCapsuleEnabled,
+                capsuleCompactMode = currentSettings.capsuleCompactMode,
                 chargingGlowMode = currentSettings.chargingGlowMode,
                 capsuleWidthDp = currentSettings.chargingCapsuleWidthDp,
                 capsuleHeightDp = currentSettings.chargingCapsuleHeightDp,
@@ -309,6 +320,7 @@ class HyperShieldViewModel(application: Application) : AndroidViewModel(applicat
             enabled = currentSettings.smartChargeAlarmEnabled,
             targetPercent = currentSettings.smartChargeTargetPercent,
             liveChargingCapsuleEnabled = currentSettings.liveChargingCapsuleEnabled,
+            capsuleCompactMode = currentSettings.capsuleCompactMode,
             chargingGlowMode = currentSettings.chargingGlowMode,
             capsuleWidthDp = currentSettings.chargingCapsuleWidthDp,
             capsuleHeightDp = currentSettings.chargingCapsuleHeightDp,
@@ -1035,11 +1047,13 @@ class HyperShieldViewModel(application: Application) : AndroidViewModel(applicat
                 enabled = enabled,
                 targetPercent = updated.smartChargeTargetPercent,
                 liveChargingCapsuleEnabled = updated.liveChargingCapsuleEnabled,
+                capsuleCompactMode = updated.capsuleCompactMode,
                 chargingGlowMode = updated.chargingGlowMode,
                 capsuleWidthDp = updated.chargingCapsuleWidthDp,
                 capsuleHeightDp = updated.chargingCapsuleHeightDp,
                 capsuleTopOffsetDp = updated.chargingCapsuleTopOffsetDp,
             )
+            ChargingCapsuleService.sync(appContext, updated)
             if (updated.hasAnyOverlayEnabled) {
                 FloatingFpsService.syncWithSettings(appContext, updated)
             }
@@ -1061,6 +1075,7 @@ class HyperShieldViewModel(application: Application) : AndroidViewModel(applicat
                 enabled = updated.smartChargeAlarmEnabled,
                 targetPercent = valid,
                 liveChargingCapsuleEnabled = updated.liveChargingCapsuleEnabled,
+                capsuleCompactMode = updated.capsuleCompactMode,
                 chargingGlowMode = updated.chargingGlowMode,
                 capsuleWidthDp = updated.chargingCapsuleWidthDp,
                 capsuleHeightDp = updated.chargingCapsuleHeightDp,
@@ -1081,10 +1096,11 @@ class HyperShieldViewModel(application: Application) : AndroidViewModel(applicat
                     context = appContext,
                     battery = _batteryTelemetry.value,
                     enabled = true,
+                    compactMode = updated.capsuleCompactMode,
                     forceUpdate = true,
                 )
             } else {
-                LiveChargingCapsuleManager.clear(appContext)
+                LiveChargingCapsuleManager.clearAllChargingUi(appContext)
             }
             ChargingGlowOverlay.onModeChanged(
                 context = appContext,
@@ -1095,6 +1111,27 @@ class HyperShieldViewModel(application: Application) : AndroidViewModel(applicat
                 heightDp = updated.chargingCapsuleHeightDp,
                 topOffsetDp = updated.chargingCapsuleTopOffsetDp,
             )
+            ChargingCapsuleService.sync(appContext, updated, forceUpdate = enabled)
+            if (updated.hasAnyOverlayEnabled) {
+                FloatingFpsService.syncWithSettings(appContext, updated)
+            }
+        }
+    }
+
+    fun setCapsuleCompactMode(mode: CapsuleCompactMode) {
+        viewModelScope.launch {
+            preferences.setCapsuleCompactMode(mode)
+            val updated = settings.value.copy(capsuleCompactMode = mode)
+            if (updated.liveChargingCapsuleEnabled) {
+                LiveChargingCapsuleManager.onBatteryUpdate(
+                    context = appContext,
+                    battery = _batteryTelemetry.value,
+                    enabled = true,
+                    compactMode = mode,
+                    forceUpdate = true,
+                )
+            }
+            ChargingCapsuleService.sync(appContext, updated, forceUpdate = true)
             if (updated.hasAnyOverlayEnabled) {
                 FloatingFpsService.syncWithSettings(appContext, updated)
             }
@@ -1201,7 +1238,11 @@ class HyperShieldViewModel(application: Application) : AndroidViewModel(applicat
     }
 
     fun previewLiveChargingCapsule(): Boolean =
-        LiveChargingCapsuleManager.showPreview(appContext, _batteryTelemetry.value)
+        LiveChargingCapsuleManager.showPreview(
+            context = appContext,
+            battery = _batteryTelemetry.value,
+            compactMode = settings.value.capsuleCompactMode,
+        )
 
     fun testChargingGlow(): Boolean {
         val current = settings.value
