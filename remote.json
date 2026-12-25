@@ -1,6 +1,6 @@
 {
-  "latestVersion": "2.1.0",
-  "latestVersionCode": 35,
-  "releaseNotes": "HyperShield v2.1.0: Added configurable Close on Outside Tap toggle for Shield Orb and HUD Panel plus a quick Keep Open pill inside the HUD Panel",
-  "downloadUrl": "https://github.com/eclipse-lab-dev/HyperShield/releases/latest/download/HyperShield-v2.1.0.apk"
+  "latestVersion": "2.1.1",
+  "latestVersionCode": 36,
+  "releaseNotes": "HyperShield v2.1.1: Fixed Shield Orb idle edge-tucking so 68% slides cleanly off the screen edge as a slim translucent crescent with a comfortable 24dp touch hitbox",
+  "downloadUrl": "https://github.com/eclipse-lab-dev/HyperShield/releases/latest/download/HyperShield-v2.1.1.apk"
 }

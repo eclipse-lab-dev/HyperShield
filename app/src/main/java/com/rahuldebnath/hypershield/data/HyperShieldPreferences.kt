@@ -305,7 +305,7 @@ data class HyperShieldSettingsState(
 
         const val MIN_SHIELD_ORB_IDLE_OPACITY = 0.25f
         const val MAX_SHIELD_ORB_IDLE_OPACITY = 1.0f
-        const val DEFAULT_SHIELD_ORB_IDLE_OPACITY = 0.45f
+        const val DEFAULT_SHIELD_ORB_IDLE_OPACITY = 0.48f
 
         val DEFAULT_SHIELD_ORB_SLOTS: List<ShieldOrbSlot> = listOf(
             ShieldOrbSlot(ShieldOrbActionType.HOME),
