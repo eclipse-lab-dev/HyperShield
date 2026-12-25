@@ -66,18 +66,18 @@ fun LiquidGlassBackdrop(
             .fillMaxSize()
             .background(
                 Brush.verticalGradient(
-                    colors = listOf(ObsidianBg, ObsidianSurface, Color(0xFF070C1E)),
+                    colors = listOf(ObsidianBg, ObsidianSurface, ObsidianBgDeep),
                 ),
             ),
     ) {
         Canvas(modifier = Modifier.fillMaxSize()) {
-            val topRightCenter = Offset(x = size.width * 0.88f, y = size.height * 0.14f)
-            val topRightRadius = size.maxDimension * 0.56f
+            val topRightCenter = Offset(x = size.width * 0.86f, y = size.height * 0.12f)
+            val topRightRadius = size.maxDimension * 0.54f
             drawCircle(
                 brush = Brush.radialGradient(
                     colors = listOf(
-                        GlassOrbBlue.copy(alpha = 0.22f),
                         GlassOrbBlue.copy(alpha = 0.08f),
+                        GlassOrbBlue.copy(alpha = 0.03f),
                         Color.Transparent,
                     ),
                     center = topRightCenter,
@@ -87,13 +87,13 @@ fun LiquidGlassBackdrop(
                 radius = topRightRadius,
             )
 
-            val bottomLeftCenter = Offset(x = size.width * 0.12f, y = size.height * 0.86f)
-            val bottomLeftRadius = size.maxDimension * 0.52f
+            val bottomLeftCenter = Offset(x = size.width * 0.14f, y = size.height * 0.88f)
+            val bottomLeftRadius = size.maxDimension * 0.50f
             drawCircle(
                 brush = Brush.radialGradient(
                     colors = listOf(
-                        GlassOrbTeal.copy(alpha = 0.16f),
-                        GlassOrbTeal.copy(alpha = 0.05f),
+                        GlassOrbTeal.copy(alpha = 0.07f),
+                        GlassOrbTeal.copy(alpha = 0.02f),
                         Color.Transparent,
                     ),
                     center = bottomLeftCenter,
@@ -408,11 +408,16 @@ fun <T> GlassSegmentedBar(
                         .clip(pillShape)
                         .then(
                             if (selected) {
-                                Modifier.background(
-                                    Brush.horizontalGradient(
-                                        colors = listOf(accentColor, HyperBlue),
-                                    ),
-                                )
+                                Modifier
+                                    .background(
+                                        Brush.verticalGradient(
+                                            colors = listOf(
+                                                accentColor.copy(alpha = 0.28f),
+                                                accentColor.copy(alpha = 0.14f),
+                                            ),
+                                        ),
+                                    )
+                                    .border(1.dp, accentColor.copy(alpha = 0.55f), pillShape)
                             } else {
                                 Modifier.background(Color.Transparent)
                             },
@@ -424,7 +429,7 @@ fun <T> GlassSegmentedBar(
                     Text(
                         text = labelProvider(option),
                         style = MaterialTheme.typography.labelMedium,
-                        color = if (selected) TextOnAccent else TextSecondary,
+                        color = if (selected) TextPrimary else TextSecondary,
                         fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,

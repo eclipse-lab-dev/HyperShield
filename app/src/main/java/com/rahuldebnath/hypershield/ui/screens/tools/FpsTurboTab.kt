@@ -56,6 +56,7 @@ import com.rahuldebnath.hypershield.data.CrosshairStyle
 import com.rahuldebnath.hypershield.data.FpsOverlayPreset
 import com.rahuldebnath.hypershield.data.HyperShieldSettingsState
 import com.rahuldebnath.hypershield.data.ShieldOrbAccent
+import com.rahuldebnath.hypershield.data.ShieldOrbGesture
 import com.rahuldebnath.hypershield.data.ShieldOrbMode
 import com.rahuldebnath.hypershield.data.ShieldOrbSlot
 import com.rahuldebnath.hypershield.gameturbo.FloatingFpsService
@@ -99,12 +100,17 @@ fun FpsTurboTab(
     onChangeScale: (Float) -> Unit,
     onChangeOpacity: (Float) -> Unit,
     onSelectShieldOrbMode: (ShieldOrbMode) -> Unit,
+    onSelectShieldOrbGesture: (ShieldOrbGesture) -> Unit,
     onPreviewShieldOrbAppearance: (sizeDp: Int, idleOpacity: Float, accent: ShieldOrbAccent) -> Unit,
     onChangeShieldOrbSizeDp: (Int) -> Unit,
     onChangeShieldOrbIdleOpacity: (Float) -> Unit,
     onToggleShieldOrbAutoTuck: (Boolean) -> Unit,
+    onToggleShieldOrbMoveAsideFullscreen: (Boolean) -> Unit,
+    onToggleShieldOrbHideOnLandscape: (Boolean) -> Unit,
+    onChangeShieldOrbHiddenApps: (Set<String>) -> Unit,
     onSelectShieldOrbAccent: (ShieldOrbAccent) -> Unit,
     onChangeShieldOrbSlots: (List<ShieldOrbSlot>) -> Unit,
+    onResetShieldOrbDefaults: () -> Unit,
     onToggleLockHudPosition: (Boolean) -> Unit,
     onSelectTelemetryRefreshMs: (Long) -> Unit,
     onToggleThermalAlert: (Boolean) -> Unit,
@@ -246,12 +252,17 @@ fun FpsTurboTab(
                 onToggleSidebarAlwaysShow = onToggleSidebarAlwaysShow,
                 onToggleSidebarAutoGamesOnly = onToggleSidebarAutoGamesOnly,
                 onSelectShieldOrbMode = onSelectShieldOrbMode,
+                onSelectShieldOrbGesture = onSelectShieldOrbGesture,
                 onPreviewShieldOrbAppearance = onPreviewShieldOrbAppearance,
                 onChangeShieldOrbSizeDp = onChangeShieldOrbSizeDp,
                 onChangeShieldOrbIdleOpacity = onChangeShieldOrbIdleOpacity,
                 onToggleShieldOrbAutoTuck = onToggleShieldOrbAutoTuck,
+                onToggleShieldOrbMoveAsideFullscreen = onToggleShieldOrbMoveAsideFullscreen,
+                onToggleShieldOrbHideOnLandscape = onToggleShieldOrbHideOnLandscape,
+                onChangeShieldOrbHiddenApps = onChangeShieldOrbHiddenApps,
                 onSelectShieldOrbAccent = onSelectShieldOrbAccent,
                 onChangeShieldOrbSlots = onChangeShieldOrbSlots,
+                onResetShieldOrbDefaults = onResetShieldOrbDefaults,
                 onBack = { activeDetail = null },
                 modifier = modifier,
             )

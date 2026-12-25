@@ -326,7 +326,7 @@ fun FpsOverlayAppearanceDetailScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(16.dp))
-                        .background(Color(0xCC060A18))
+                        .background(Color(0xC909090B))
                         .padding(horizontal = 8.dp, vertical = 14.dp),
                     contentAlignment = Alignment.Center,
                 ) {
@@ -342,7 +342,7 @@ fun FpsOverlayAppearanceDetailScreen(
                             .height(previewH)
                             .alpha(sliderOpacity),
                         shape = RoundedCornerShape(20.dp),
-                        color = Color(0xE00B1228),
+                        color = Color(0xC916161A),
                         border = BorderStroke(1.2.dp, Color(0x47FFFFFF)),
                     ) {
                         Column(
@@ -729,7 +729,7 @@ fun GamingCrosshairDetailScreen(
                         .fillMaxWidth()
                         .height(112.dp)
                         .clip(RoundedCornerShape(16.dp))
-                        .background(Color(0xCC060A18))
+                        .background(Color(0xC909090B))
                         .border(1.dp, ObsidianBorder, RoundedCornerShape(16.dp)),
                     contentAlignment = Alignment.Center,
                 ) {

@@ -1,6 +1,7 @@
 package com.rahuldebnath.hypershield.ui.screens.tools
 
 import android.os.SystemClock
+import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -30,18 +31,24 @@ import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Dashboard
 import androidx.compose.material.icons.rounded.Dns
 import androidx.compose.material.icons.rounded.DoNotDisturbOn
 import androidx.compose.material.icons.rounded.FlashlightOn
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Memory
 import androidx.compose.material.icons.rounded.PhoneDisabled
+import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material.icons.rounded.VolumeUp
+import androidx.compose.material.icons.rounded.Wifi
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -66,6 +73,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
@@ -77,6 +85,7 @@ import com.rahuldebnath.hypershield.data.HyperShieldPreferences
 import com.rahuldebnath.hypershield.data.HyperShieldSettingsState
 import com.rahuldebnath.hypershield.data.ShieldOrbAccent
 import com.rahuldebnath.hypershield.data.ShieldOrbActionType
+import com.rahuldebnath.hypershield.data.ShieldOrbGesture
 import com.rahuldebnath.hypershield.data.ShieldOrbMode
 import com.rahuldebnath.hypershield.data.ShieldOrbSlot
 import com.rahuldebnath.hypershield.hardware.InstalledAppEntry
@@ -88,11 +97,13 @@ import com.rahuldebnath.hypershield.ui.components.LiquidGlassCard
 import com.rahuldebnath.hypershield.ui.components.ObsidianInnerSurface
 import com.rahuldebnath.hypershield.ui.theme.HyperCyan
 import com.rahuldebnath.hypershield.ui.theme.HyperEmerald
+import com.rahuldebnath.hypershield.ui.theme.HyperRed
 import com.rahuldebnath.hypershield.ui.theme.JetBrainsMonoFontFamily
 import com.rahuldebnath.hypershield.ui.theme.ObsidianBorder
 import com.rahuldebnath.hypershield.ui.theme.ObsidianCard as ObsidianCardColor
 import com.rahuldebnath.hypershield.ui.theme.ObsidianCardElevated
 import com.rahuldebnath.hypershield.ui.theme.ObsidianInnerRow
+import com.rahuldebnath.hypershield.ui.theme.TextOnAccent
 import com.rahuldebnath.hypershield.ui.theme.TextPrimary
 import com.rahuldebnath.hypershield.ui.theme.TextSecondary
 import kotlin.math.cos
@@ -109,12 +120,17 @@ fun ShieldOrbDetailScreen(
     onToggleSidebarAlwaysShow: (Boolean) -> Unit,
     onToggleSidebarAutoGamesOnly: (Boolean) -> Unit,
     onSelectShieldOrbMode: (ShieldOrbMode) -> Unit,
+    onSelectShieldOrbGesture: (ShieldOrbGesture) -> Unit,
     onPreviewShieldOrbAppearance: (sizeDp: Int, idleOpacity: Float, accent: ShieldOrbAccent) -> Unit,
     onChangeShieldOrbSizeDp: (Int) -> Unit,
     onChangeShieldOrbIdleOpacity: (Float) -> Unit,
     onToggleShieldOrbAutoTuck: (Boolean) -> Unit,
+    onToggleShieldOrbMoveAsideFullscreen: (Boolean) -> Unit,
+    onToggleShieldOrbHideOnLandscape: (Boolean) -> Unit,
+    onChangeShieldOrbHiddenApps: (Set<String>) -> Unit,
     onSelectShieldOrbAccent: (ShieldOrbAccent) -> Unit,
     onChangeShieldOrbSlots: (List<ShieldOrbSlot>) -> Unit,
+    onResetShieldOrbDefaults: () -> Unit,
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -130,6 +146,7 @@ fun ShieldOrbDetailScreen(
     var lastPreviewElapsedMs by remember { mutableLongStateOf(0L) }
     var editingSlotIndex by remember { mutableIntStateOf(-1) }
     var pickingAppForSlotIndex by remember { mutableIntStateOf(-1) }
+    var showHiddenAppsDialog by remember { mutableStateOf(false) }
 
     val appLookup = remember(launcherApps) { launcherApps.associateBy { it.packageName } }
     val normalizedSlots = remember(settings.shieldOrbSlots) {
@@ -137,6 +154,9 @@ fun ShieldOrbDetailScreen(
     }
     val activeAccentColor = remember(settings.shieldOrbAccent) {
         Color(settings.shieldOrbAccent.colorInt)
+    }
+    val switchThumbColor = remember(settings.shieldOrbAccent) {
+        if (settings.shieldOrbAccent == ShieldOrbAccent.PURE_WHITE) TextOnAccent else Color.White
     }
 
     fun pushThrottledPreview(
@@ -194,40 +214,54 @@ fun ShieldOrbDetailScreen(
         )
     }
 
+    if (showHiddenAppsDialog) {
+        ShieldOrbHiddenAppsDialog(
+            allApps = launcherApps,
+            initialSelected = settings.shieldOrbHiddenApps,
+            accentColor = activeAccentColor,
+            onSave = { selected ->
+                onChangeShieldOrbHiddenApps(selected)
+                showHiddenAppsDialog = false
+            },
+            onDismiss = { showHiddenAppsDialog = false },
+        )
+    }
+
     LazyColumn(
         modifier = modifier.fillMaxSize(),
         contentPadding = PaddingValues(start = 16.dp, top = 12.dp, end = 16.dp, bottom = 116.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         item {
             GlassDetailTopBar(
                 title = "Shield Orb",
-                subtitle = "Floating Quick Arc & Morphing 4-Tab HUD",
+                subtitle = "Floating Quick Arc & Morphing HUD",
                 onBack = onBack,
             )
         }
 
-        // Master Enable Shield Orb switches
+        // 1. Turn on Shield Orb
         item {
             LiquidGlassCard(
                 accentGlowColor = if (settings.sidebarAlwaysShow || settings.sidebarAutoGamesOnly) activeAccentColor else null,
-                contentPadding = 16.dp,
+                contentPadding = 18.dp,
             ) {
                 Text(
-                    text = "Enable Shield Orb",
+                    text = "Turn on Shield Orb",
                     style = MaterialTheme.typography.titleMedium,
                     color = TextPrimary,
                     fontWeight = FontWeight.Bold,
                 )
+                Spacer(modifier = Modifier.height(4.dp))
                 Text(
-                    text = "One draggable glass orb that morphs smoothly into either your Quick Arc or full 4-tab HUD panel",
+                    text = "One draggable glass orb that morphs smoothly into your Quick Arc or full 4-tab HUD panel.",
                     style = MaterialTheme.typography.bodySmall,
                     color = TextSecondary,
                 )
 
-                Spacer(modifier = Modifier.height(12.dp))
+                Spacer(modifier = Modifier.height(14.dp))
 
-                ObsidianInnerSurface {
+                ObsidianInnerSurface(contentPaddingHorizontal = 14.dp, contentPaddingVertical = 12.dp) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -235,13 +269,13 @@ fun ShieldOrbDetailScreen(
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "Always Show (Normal Use)",
+                                text = "Always Show",
                                 style = MaterialTheme.typography.titleSmall,
                                 color = TextPrimary,
                                 fontWeight = FontWeight.SemiBold,
                             )
                             Text(
-                                text = "Keep Shield Orb floating everywhere during normal phone use",
+                                text = "Keep Shield Orb floating everywhere during normal use",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = TextSecondary,
                             )
@@ -251,7 +285,7 @@ fun ShieldOrbDetailScreen(
                             checked = settings.sidebarAlwaysShow,
                             onCheckedChange = { checked ->
                                 if (checked && !permissions.hasOverlay) {
-                                    onRequestOverlayHint("Grant 'Display over other apps' first, then return to enable Shield Orb.")
+                                    onRequestOverlayHint("Grant 'Display over other apps' first, then return to turn on Shield Orb.")
                                     SystemSettingsNavigator.openOverlayPermissionSettings(context)
                                 } else {
                                     if (checked) onRequestNotificationPermission()
@@ -260,7 +294,7 @@ fun ShieldOrbDetailScreen(
                             },
                             modifier = Modifier.testTag("shield_orb_always_show_switch"),
                             colors = SwitchDefaults.colors(
-                                checkedThumbColor = Color.White,
+                                checkedThumbColor = switchThumbColor,
                                 checkedTrackColor = activeAccentColor,
                                 uncheckedThumbColor = TextSecondary,
                                 uncheckedTrackColor = ObsidianCardColor,
@@ -272,7 +306,7 @@ fun ShieldOrbDetailScreen(
 
                 Spacer(modifier = Modifier.height(10.dp))
 
-                ObsidianInnerSurface {
+                ObsidianInnerSurface(contentPaddingHorizontal = 14.dp, contentPaddingVertical = 12.dp) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -280,13 +314,13 @@ fun ShieldOrbDetailScreen(
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "Only Selected Games (Auto)",
+                                text = "Selected Games Only",
                                 style = MaterialTheme.typography.titleSmall,
                                 color = HyperEmerald,
                                 fontWeight = FontWeight.SemiBold,
                             )
                             Text(
-                                text = "Auto-shows ONLY when a checked game is in foreground, hides on exit",
+                                text = "Shows automatically only inside checked games and hides on exit",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = TextSecondary,
                             )
@@ -312,7 +346,7 @@ fun ShieldOrbDetailScreen(
                             },
                             modifier = Modifier.testTag("shield_orb_auto_games_switch"),
                             colors = SwitchDefaults.colors(
-                                checkedThumbColor = Color.White,
+                                checkedThumbColor = TextOnAccent,
                                 checkedTrackColor = HyperEmerald,
                                 uncheckedThumbColor = TextSecondary,
                                 uncheckedTrackColor = ObsidianCardColor,
@@ -324,22 +358,23 @@ fun ShieldOrbDetailScreen(
             }
         }
 
-        // Live preview & Default Open Mode
+        // 2. Default Open Mode + Live Preview
         item {
-            LiquidGlassCard(contentPadding = 16.dp) {
+            LiquidGlassCard(contentPadding = 18.dp) {
                 Text(
-                    text = "Live Preview & Default Mode",
+                    text = "Default Open Mode",
                     style = MaterialTheme.typography.titleMedium,
                     color = TextPrimary,
                     fontWeight = FontWeight.Bold,
                 )
+                Spacer(modifier = Modifier.height(4.dp))
                 Text(
-                    text = "Tap the orb to open your default view; switch anytime between Quick Arc and HUD Panel",
+                    text = "Choose what opens first when you interact with Shield Orb. You can switch anytime.",
                     style = MaterialTheme.typography.bodySmall,
                     color = TextSecondary,
                 )
 
-                Spacer(modifier = Modifier.height(12.dp))
+                Spacer(modifier = Modifier.height(14.dp))
 
                 ShieldOrbPreviewStage(
                     orbSizeDp = orbSizeDp,
@@ -347,64 +382,41 @@ fun ShieldOrbDetailScreen(
                     autoTuck = settings.shieldOrbAutoTuck,
                     accentColor = activeAccentColor,
                     mode = settings.shieldOrbMode,
+                    gesture = settings.shieldOrbGesture,
                 )
 
-                Spacer(modifier = Modifier.height(12.dp))
+                Spacer(modifier = Modifier.height(14.dp))
 
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(ObsidianInnerRow)
-                        .border(1.dp, ObsidianBorder, RoundedCornerShape(14.dp))
-                        .padding(4.dp),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    ShieldOrbMode.entries.forEach { mode ->
-                        val selected = settings.shieldOrbMode == mode
-                        Surface(
-                            modifier = Modifier
-                                .weight(1f)
-                                .heightIn(min = 48.dp)
-                                .clip(RoundedCornerShape(10.dp))
-                                .clickable { onSelectShieldOrbMode(mode) }
-                                .testTag("shield_orb_mode_${mode.id.lowercase()}"),
-                            shape = RoundedCornerShape(10.dp),
-                            color = if (selected) activeAccentColor.copy(alpha = 0.18f) else Color.Transparent,
-                            border = if (selected) BorderStroke(1.dp, activeAccentColor.copy(alpha = 0.7f)) else null,
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Text(
-                                    text = mode.label,
-                                    style = MaterialTheme.typography.labelLarge,
-                                    color = if (selected) activeAccentColor else TextSecondary,
-                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                                )
-                            }
-                        }
-                    }
-                }
+                OrbSegmentedChoice(
+                    options = ShieldOrbMode.entries,
+                    selected = settings.shieldOrbMode,
+                    labelOf = { it.label },
+                    tagOf = { "shield_orb_mode_${it.id.lowercase()}" },
+                    accentColor = activeAccentColor,
+                    onSelect = onSelectShieldOrbMode,
+                )
             }
         }
 
-        // Customize 5 Quick Arc Slots
+        // 3. Select Shortcuts (5 Slots)
         item {
-            LiquidGlassCard(contentPadding = 16.dp) {
+            LiquidGlassCard(contentPadding = 18.dp) {
                 Text(
-                    text = "Customize Quick Arc (5 Slots)",
+                    text = "Select Shortcuts",
                     style = MaterialTheme.typography.titleMedium,
                     color = TextPrimary,
                     fontWeight = FontWeight.Bold,
                 )
+                Spacer(modifier = Modifier.height(4.dp))
                 Text(
-                    text = "Pick any system shortcut, HyperShield toggle, or installed app for each radial button",
+                    text = "Customize all 5 radial slots with quick tools, system shortcuts, or installed apps.",
                     style = MaterialTheme.typography.bodySmall,
                     color = TextSecondary,
                 )
 
-                Spacer(modifier = Modifier.height(12.dp))
+                Spacer(modifier = Modifier.height(14.dp))
 
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     normalizedSlots.forEachIndexed { index, slot ->
                         val appEntry = if (slot.type == ShieldOrbActionType.APP && slot.appPackage.isNotBlank()) {
                             appLookup[slot.appPackage]
@@ -420,13 +432,13 @@ fun ShieldOrbDetailScreen(
                         val subtitle = if (slot.type == ShieldOrbActionType.APP && slot.appPackage.isNotBlank()) {
                             "Slot ${index + 1} • Launch App"
                         } else {
-                            "Slot ${index + 1} • Quick Action"
+                            "Slot ${index + 1} • Quick Shortcut"
                         }
 
                         Surface(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .heightIn(min = 56.dp)
+                                .heightIn(min = 58.dp)
                                 .clip(RoundedCornerShape(14.dp))
                                 .clickable { editingSlotIndex = index }
                                 .testTag("shield_orb_slot_$index"),
@@ -437,7 +449,7 @@ fun ShieldOrbDetailScreen(
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                                    .padding(horizontal = 14.dp, vertical = 10.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 if (slot.type == ShieldOrbActionType.APP && appEntry != null) {
@@ -451,8 +463,8 @@ fun ShieldOrbDetailScreen(
                                         modifier = Modifier
                                             .size(38.dp)
                                             .clip(CircleShape)
-                                            .background(activeAccentColor.copy(alpha = 0.14f))
-                                            .border(1.dp, activeAccentColor.copy(alpha = 0.4f), CircleShape),
+                                            .background(activeAccentColor.copy(alpha = 0.12f))
+                                            .border(1.dp, activeAccentColor.copy(alpha = 0.38f), CircleShape),
                                         contentAlignment = Alignment.Center,
                                     ) {
                                         Icon(
@@ -470,15 +482,11 @@ fun ShieldOrbDetailScreen(
                                         style = MaterialTheme.typography.titleSmall,
                                         color = TextPrimary,
                                         fontWeight = FontWeight.SemiBold,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
                                     )
                                     Text(
                                         text = subtitle,
                                         style = MaterialTheme.typography.bodySmall,
                                         color = TextSecondary,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
                                     )
                                 }
                                 Icon(
@@ -494,22 +502,148 @@ fun ShieldOrbDetailScreen(
             }
         }
 
-        // Appearance & Behavior
+        // 4. Preferred Gesture
         item {
-            LiquidGlassCard(contentPadding = 16.dp) {
+            LiquidGlassCard(contentPadding = 18.dp) {
                 Text(
-                    text = "Appearance & Behavior",
+                    text = "Preferred Gesture",
                     style = MaterialTheme.typography.titleMedium,
                     color = TextPrimary,
                     fontWeight = FontWeight.Bold,
                 )
+                Spacer(modifier = Modifier.height(4.dp))
                 Text(
-                    text = "Tune orb size, idle fade, edge-tucking, and luminous rim accent",
+                    text = if (settings.shieldOrbGesture == ShieldOrbGesture.SWIPE) {
+                        "Slide out from the orb to highlight a shortcut and release to launch. Hold 0.3s to drag the orb."
+                    } else {
+                        "Tap the orb to fan out your shortcuts, then tap any action to run it."
+                    },
                     style = MaterialTheme.typography.bodySmall,
                     color = TextSecondary,
                 )
 
-                Spacer(modifier = Modifier.height(12.dp))
+                Spacer(modifier = Modifier.height(14.dp))
+
+                OrbSegmentedChoice(
+                    options = ShieldOrbGesture.entries,
+                    selected = settings.shieldOrbGesture,
+                    labelOf = { it.label },
+                    tagOf = { "shield_orb_gesture_${it.id.lowercase()}" },
+                    accentColor = activeAccentColor,
+                    onSelect = onSelectShieldOrbGesture,
+                )
+            }
+        }
+
+        // 5. Hide Automatically
+        item {
+            val hiddenCount = settings.shieldOrbHiddenApps.size
+            val summaryText = when (hiddenCount) {
+                0 -> "None selected"
+                1 -> "Hidden in 1 app"
+                else -> "Hidden in $hiddenCount apps"
+            }
+            LiquidGlassCard(contentPadding = 18.dp) {
+                Text(
+                    text = "Hide Automatically",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = TextPrimary,
+                    fontWeight = FontWeight.Bold,
+                )
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = "Automatically conceal Shield Orb when selected apps are open on screen.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = TextSecondary,
+                )
+
+                Spacer(modifier = Modifier.height(14.dp))
+
+                Surface(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 58.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .clickable {
+                            if (!permissions.hasUsageAccess) {
+                                onRequestOverlayHint("Grant 'Usage Access' so HyperShield can hide Shield Orb in selected apps.")
+                                SystemSettingsNavigator.openUsageAccessSettings(context)
+                            } else {
+                                showHiddenAppsDialog = true
+                            }
+                        }
+                        .testTag("shield_orb_hidden_apps_row"),
+                    shape = RoundedCornerShape(14.dp),
+                    color = ObsidianInnerRow,
+                    border = BorderStroke(1.dp, ObsidianBorder),
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(38.dp)
+                                .clip(CircleShape)
+                                .background(activeAccentColor.copy(alpha = 0.12f))
+                                .border(1.dp, activeAccentColor.copy(alpha = 0.36f), CircleShape),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.VisibilityOff,
+                                contentDescription = "Hidden apps",
+                                tint = activeAccentColor,
+                                modifier = Modifier.size(19.dp),
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Hide Shield Orb in selected apps",
+                                style = MaterialTheme.typography.titleSmall,
+                                color = TextPrimary,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                            Text(
+                                text = if (!permissions.hasUsageAccess) {
+                                    "Tap to grant Usage Access first"
+                                } else {
+                                    summaryText
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = if (hiddenCount > 0 && permissions.hasUsageAccess) activeAccentColor else TextSecondary,
+                            )
+                        }
+                        Icon(
+                            imageVector = Icons.Rounded.ChevronRight,
+                            contentDescription = "Choose apps to hide Shield Orb",
+                            tint = TextSecondary,
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
+                }
+            }
+        }
+
+        // 6. Orb Size, Idle Opacity & Accent Glow
+        item {
+            LiquidGlassCard(contentPadding = 18.dp) {
+                Text(
+                    text = "Orb Size & Appearance",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = TextPrimary,
+                    fontWeight = FontWeight.Bold,
+                )
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = "Resize live on screen, adjust resting opacity, and choose your glass rim accent.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = TextSecondary,
+                )
+
+                Spacer(modifier = Modifier.height(14.dp))
 
                 OrbLabeledSlider(
                     label = "Orb Size",
@@ -526,7 +660,7 @@ fun ShieldOrbDetailScreen(
                     testTag = "shield_orb_size_slider",
                 )
 
-                Spacer(modifier = Modifier.height(6.dp))
+                Spacer(modifier = Modifier.height(8.dp))
 
                 OrbLabeledSlider(
                     label = "Idle Opacity",
@@ -543,43 +677,6 @@ fun ShieldOrbDetailScreen(
                     testTag = "shield_orb_idle_opacity_slider",
                 )
 
-                Spacer(modifier = Modifier.height(10.dp))
-
-                ObsidianInnerSurface {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "Auto-Tuck into Edge",
-                                style = MaterialTheme.typography.titleSmall,
-                                color = TextPrimary,
-                                fontWeight = FontWeight.SemiBold,
-                            )
-                            Text(
-                                text = "Tucks half-hidden into the nearest screen edge after 3s of inactivity",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = TextSecondary,
-                            )
-                        }
-                        Spacer(modifier = Modifier.width(12.dp))
-                        Switch(
-                            checked = settings.shieldOrbAutoTuck,
-                            onCheckedChange = onToggleShieldOrbAutoTuck,
-                            modifier = Modifier.testTag("shield_orb_auto_tuck_switch"),
-                            colors = SwitchDefaults.colors(
-                                checkedThumbColor = Color.White,
-                                checkedTrackColor = activeAccentColor,
-                                uncheckedThumbColor = TextSecondary,
-                                uncheckedTrackColor = ObsidianCardColor,
-                                uncheckedBorderColor = ObsidianBorder,
-                            ),
-                        )
-                    }
-                }
-
                 Spacer(modifier = Modifier.height(14.dp))
 
                 Text(
@@ -589,7 +686,7 @@ fun ShieldOrbDetailScreen(
                     fontWeight = FontWeight.SemiBold,
                 )
 
-                Spacer(modifier = Modifier.height(8.dp))
+                Spacer(modifier = Modifier.height(10.dp))
 
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     ShieldOrbAccent.entries.chunked(2).forEach { rowItems ->
@@ -605,15 +702,13 @@ fun ShieldOrbDetailScreen(
                                         .weight(1f)
                                         .heightIn(min = 48.dp)
                                         .clip(RoundedCornerShape(12.dp))
-                                        .clickable {
-                                            onSelectShieldOrbAccent(accent)
-                                        }
+                                        .clickable { onSelectShieldOrbAccent(accent) }
                                         .testTag("shield_orb_accent_${accent.id.lowercase()}"),
                                     shape = RoundedCornerShape(12.dp),
-                                    color = if (selected) swatchColor.copy(alpha = 0.16f) else ObsidianInnerRow,
+                                    color = if (selected) swatchColor.copy(alpha = 0.14f) else ObsidianInnerRow,
                                     border = BorderStroke(
                                         width = if (selected) 1.5.dp else 1.dp,
-                                        color = if (selected) swatchColor else ObsidianBorder,
+                                        color = if (selected) swatchColor.copy(alpha = 0.85f) else ObsidianBorder,
                                     ),
                                 ) {
                                     Row(
@@ -653,6 +748,192 @@ fun ShieldOrbDetailScreen(
                 }
             }
         }
+
+        // 7, 8, 9. Edge & Orientation Behavior Toggles
+        item {
+            LiquidGlassCard(contentPadding = 18.dp) {
+                Text(
+                    text = "Edge & Display Behavior",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = TextPrimary,
+                    fontWeight = FontWeight.Bold,
+                )
+                Spacer(modifier = Modifier.height(12.dp))
+
+                // 7. Stick to edge after 3s of inactivity
+                OrbToggleRow(
+                    title = "Stick to edge after 3s of inactivity",
+                    subtitle = "Morphs into a sleek half-tucked crescent along the nearest screen edge",
+                    checked = settings.shieldOrbAutoTuck,
+                    accentColor = activeAccentColor,
+                    thumbColor = switchThumbColor,
+                    testTag = "shield_orb_auto_tuck_switch",
+                    onCheckedChange = onToggleShieldOrbAutoTuck,
+                )
+
+                Spacer(modifier = Modifier.height(10.dp))
+
+                // 8. Move aside when fullscreen
+                OrbToggleRow(
+                    title = "Move aside when fullscreen",
+                    subtitle = "Tucks tightly against the bezel during games and landscape video",
+                    checked = settings.shieldOrbMoveAsideFullscreen,
+                    accentColor = activeAccentColor,
+                    thumbColor = switchThumbColor,
+                    testTag = "shield_orb_move_aside_fullscreen_switch",
+                    onCheckedChange = onToggleShieldOrbMoveAsideFullscreen,
+                )
+
+                Spacer(modifier = Modifier.height(10.dp))
+
+                // 9. Hide on Landscape
+                OrbToggleRow(
+                    title = "Hide on Landscape",
+                    subtitle = "Automatically hides Shield Orb when rotated sideways and restores in portrait",
+                    checked = settings.shieldOrbHideOnLandscape,
+                    accentColor = activeAccentColor,
+                    thumbColor = switchThumbColor,
+                    testTag = "shield_orb_hide_landscape_switch",
+                    onCheckedChange = onToggleShieldOrbHideOnLandscape,
+                )
+            }
+        }
+
+        // 10. Restore Defaults
+        item {
+            Surface(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 54.dp)
+                    .clip(RoundedCornerShape(18.dp))
+                    .clickable {
+                        onResetShieldOrbDefaults()
+                        orbSizeDp = HyperShieldSettingsState.DEFAULT_SHIELD_ORB_SIZE_DP.toFloat()
+                        idleOpacity = HyperShieldSettingsState.DEFAULT_SHIELD_ORB_IDLE_OPACITY
+                        Toast
+                            .makeText(context, "Shield Orb reset to defaults", Toast.LENGTH_SHORT)
+                            .show()
+                    }
+                    .testTag("shield_orb_restore_defaults_button"),
+                shape = RoundedCornerShape(18.dp),
+                color = HyperRed.copy(alpha = 0.08f),
+                border = BorderStroke(1.dp, HyperRed.copy(alpha = 0.34f)),
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 18.dp, vertical = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.Center,
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.RestartAlt,
+                        contentDescription = "Restore defaults",
+                        tint = HyperRed,
+                        modifier = Modifier.size(20.dp),
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = "Restore Defaults",
+                        style = MaterialTheme.typography.titleSmall,
+                        color = HyperRed,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun <T> OrbSegmentedChoice(
+    options: List<T>,
+    selected: T,
+    labelOf: (T) -> String,
+    tagOf: (T) -> String,
+    accentColor: Color,
+    onSelect: (T) -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .background(ObsidianInnerRow)
+            .border(1.dp, ObsidianBorder, RoundedCornerShape(16.dp))
+            .padding(4.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        options.forEach { item ->
+            val isSelected = selected == item
+            Surface(
+                modifier = Modifier
+                    .weight(1f)
+                    .heightIn(min = 48.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .clickable { onSelect(item) }
+                    .testTag(tagOf(item)),
+                shape = RoundedCornerShape(12.dp),
+                color = if (isSelected) accentColor.copy(alpha = 0.16f) else Color.Transparent,
+                border = if (isSelected) BorderStroke(1.dp, accentColor.copy(alpha = 0.65f)) else null,
+            ) {
+                Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 8.dp)) {
+                    Text(
+                        text = labelOf(item),
+                        style = MaterialTheme.typography.labelLarge,
+                        color = if (isSelected) TextPrimary else TextSecondary,
+                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                        maxLines = 1,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun OrbToggleRow(
+    title: String,
+    subtitle: String,
+    checked: Boolean,
+    accentColor: Color,
+    thumbColor: Color,
+    testTag: String,
+    onCheckedChange: (Boolean) -> Unit,
+) {
+    ObsidianInnerSurface(contentPaddingHorizontal = 14.dp, contentPaddingVertical = 12.dp) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleSmall,
+                    color = TextPrimary,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = TextSecondary,
+                )
+            }
+            Spacer(modifier = Modifier.width(12.dp))
+            Switch(
+                checked = checked,
+                onCheckedChange = onCheckedChange,
+                modifier = Modifier.testTag(testTag),
+                colors = SwitchDefaults.colors(
+                    checkedThumbColor = thumbColor,
+                    checkedTrackColor = accentColor,
+                    uncheckedThumbColor = TextSecondary,
+                    uncheckedTrackColor = ObsidianCardColor,
+                    uncheckedBorderColor = ObsidianBorder,
+                ),
+            )
+        }
     }
 }
 
@@ -663,23 +944,31 @@ private fun ShieldOrbPreviewStage(
     autoTuck: Boolean,
     accentColor: Color,
     mode: ShieldOrbMode,
+    gesture: ShieldOrbGesture,
 ) {
-    val previewSize = orbSizeDp.coerceIn(36f, 60f).dp
+    val previewSize = orbSizeDp.coerceIn(36f, 64f).dp
+    val glassFill = remember {
+        Brush.verticalGradient(
+            listOf(
+                Color(0xA61F1F24),
+                Color(0xC20D0D10),
+            ),
+        )
+    }
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .height(126.dp)
-            .clip(RoundedCornerShape(16.dp))
-            .background(ObsidianInnerRow)
-            .border(1.dp, ObsidianBorder, RoundedCornerShape(16.dp))
-            .padding(horizontal = 18.dp, vertical = 12.dp),
+            .height(132.dp)
+            .clip(RoundedCornerShape(18.dp))
+            .background(glassFill)
+            .border(1.dp, ObsidianBorder, RoundedCornerShape(18.dp))
+            .padding(horizontal = 18.dp, vertical = 14.dp),
     ) {
-        // Left-docked orb preview with subtle 5-dot arc hint
         Box(
             modifier = Modifier
                 .align(Alignment.CenterStart)
-                .width(120.dp)
-                .height(100.dp),
+                .width(126.dp)
+                .height(104.dp),
             contentAlignment = Alignment.CenterStart,
         ) {
             val arcAngles = listOf(-64.0, -32.0, 0.0, 32.0, 64.0)
@@ -694,7 +983,7 @@ private fun ShieldOrbPreviewStage(
                         .offset(x = xOffset, y = yOffset)
                         .size(8.dp)
                         .clip(CircleShape)
-                        .background(accentColor.copy(alpha = if (mode == ShieldOrbMode.QUICK) 0.65f else 0.24f)),
+                        .background(accentColor.copy(alpha = if (mode == ShieldOrbMode.QUICK) 0.7f else 0.25f)),
                 )
             }
             Box(
@@ -702,15 +991,15 @@ private fun ShieldOrbPreviewStage(
                     .size(previewSize)
                     .alpha(idleOpacity.coerceIn(0.25f, 1f))
                     .clip(CircleShape)
-                    .background(ObsidianCardElevated.copy(alpha = 0.90f))
-                    .border(1.5.dp, accentColor.copy(alpha = 0.90f), CircleShape),
+                    .background(ObsidianCardElevated.copy(alpha = 0.85f))
+                    .border(1.5.dp, accentColor.copy(alpha = 0.88f), CircleShape),
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
                     imageVector = Icons.Rounded.Shield,
                     contentDescription = "Shield Orb preview",
                     tint = accentColor,
-                    modifier = Modifier.size((previewSize.value * 0.46f).dp),
+                    modifier = Modifier.size((previewSize.value * 0.45f).dp),
                 )
             }
         }
@@ -718,7 +1007,7 @@ private fun ShieldOrbPreviewStage(
         Column(
             modifier = Modifier
                 .align(Alignment.CenterEnd)
-                .padding(start = 112.dp),
+                .padding(start = 116.dp),
             horizontalAlignment = Alignment.End,
             verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
@@ -729,13 +1018,13 @@ private fun ShieldOrbPreviewStage(
                 fontWeight = FontWeight.Bold,
             )
             Text(
-                text = "Opens ${mode.label}",
+                text = "${gesture.label} → ${mode.label}",
                 style = MaterialTheme.typography.bodySmall,
                 color = TextPrimary,
                 fontWeight = FontWeight.Medium,
             )
             Text(
-                text = if (autoTuck) "Auto-tucks after 3s idle" else "Always stays fully visible",
+                text = if (autoTuck) "Sticks to edge after 3s" else "Always stays full orb",
                 style = MaterialTheme.typography.labelSmall,
                 color = TextSecondary,
             )
@@ -813,7 +1102,7 @@ private fun ShieldOrbActionPickerDialog(
             LazyColumn(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(360.dp),
+                    .height(380.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 items(ShieldOrbActionType.entries, key = { it.id }) { actionType ->
@@ -826,10 +1115,10 @@ private fun ShieldOrbActionPickerDialog(
                             .clickable { onSelectAction(actionType) }
                             .testTag("shield_orb_action_${actionType.id.lowercase()}"),
                         shape = RoundedCornerShape(12.dp),
-                        color = if (selected) accentColor.copy(alpha = 0.16f) else ObsidianInnerRow,
+                        color = if (selected) accentColor.copy(alpha = 0.14f) else ObsidianInnerRow,
                         border = BorderStroke(
                             1.dp,
-                            if (selected) accentColor.copy(alpha = 0.75f) else ObsidianBorder,
+                            if (selected) accentColor.copy(alpha = 0.7f) else ObsidianBorder,
                         ),
                     ) {
                         Row(
@@ -975,7 +1264,7 @@ private fun ShieldOrbAppPickerDialog(
                                     .clickable { onPickApp(app.packageName) }
                                     .testTag("shield_orb_pick_app_${app.packageName}"),
                                 shape = RoundedCornerShape(12.dp),
-                                color = if (isSelected) accentColor.copy(alpha = 0.16f) else ObsidianInnerRow,
+                                color = if (isSelected) accentColor.copy(alpha = 0.14f) else ObsidianInnerRow,
                                 border = BorderStroke(
                                     1.dp,
                                     if (isSelected) accentColor.copy(alpha = 0.7f) else ObsidianBorder,
@@ -1033,12 +1322,195 @@ private fun ShieldOrbAppPickerDialog(
     )
 }
 
+@Composable
+private fun ShieldOrbHiddenAppsDialog(
+    allApps: List<InstalledAppEntry>,
+    initialSelected: Set<String>,
+    accentColor: Color,
+    onSave: (Set<String>) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    var query by remember { mutableStateOf("") }
+    var selectedPackages by remember(initialSelected) { mutableStateOf(initialSelected) }
+
+    val filteredApps = remember(allApps, query, selectedPackages) {
+        val trimmed = query.trim().lowercase()
+        val sorted = allApps.sortedWith(
+            compareByDescending<InstalledAppEntry> { it.packageName in selectedPackages }
+                .thenBy { it.appName.lowercase() },
+        )
+        if (trimmed.isEmpty()) {
+            sorted
+        } else {
+            sorted.filter {
+                it.appName.lowercase().contains(trimmed) ||
+                    it.packageName.lowercase().contains(trimmed)
+            }
+        }
+    }
+
+    fun togglePackage(pkg: String) {
+        selectedPackages = if (pkg in selectedPackages) {
+            selectedPackages - pkg
+        } else {
+            selectedPackages + pkg
+        }
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = ObsidianCardElevated,
+        title = {
+            Text(
+                text = "Hide Shield Orb in selected apps",
+                style = MaterialTheme.typography.titleMedium,
+                color = TextPrimary,
+                fontWeight = FontWeight.Bold,
+            )
+        },
+        text = {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                OutlinedTextField(
+                    value = query,
+                    onValueChange = { query = it },
+                    placeholder = { Text("Search apps…", color = TextSecondary) },
+                    leadingIcon = {
+                        Icon(
+                            imageVector = Icons.Rounded.Search,
+                            contentDescription = "Search",
+                            tint = TextSecondary,
+                        )
+                    },
+                    trailingIcon = {
+                        if (query.isNotEmpty()) {
+                            IconButton(onClick = { query = "" }) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Close,
+                                    contentDescription = "Clear search",
+                                    tint = TextSecondary,
+                                )
+                            }
+                        }
+                    },
+                    singleLine = true,
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("shield_orb_hidden_apps_search"),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = accentColor,
+                        unfocusedBorderColor = ObsidianBorder,
+                        focusedTextColor = TextPrimary,
+                        unfocusedTextColor = TextPrimary,
+                        cursorColor = accentColor,
+                    ),
+                )
+                Spacer(modifier = Modifier.height(10.dp))
+                if (filteredApps.isEmpty()) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(220.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = "No matching apps found",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = TextSecondary,
+                        )
+                    }
+                } else {
+                    LazyColumn(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(300.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        items(filteredApps, key = { it.packageName }) { app ->
+                            val isChecked = app.packageName in selectedPackages
+                            Surface(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 52.dp)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .clickable { togglePackage(app.packageName) }
+                                    .testTag("shield_orb_hide_app_${app.packageName}"),
+                                shape = RoundedCornerShape(12.dp),
+                                color = if (isChecked) accentColor.copy(alpha = 0.14f) else ObsidianInnerRow,
+                                border = BorderStroke(
+                                    1.dp,
+                                    if (isChecked) accentColor.copy(alpha = 0.65f) else ObsidianBorder,
+                                ),
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 10.dp, vertical = 6.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    AppIconThumbnail(
+                                        drawable = app.icon,
+                                        contentDescription = app.appName,
+                                        size = 34.dp,
+                                    )
+                                    Spacer(modifier = Modifier.width(10.dp))
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = app.appName,
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            color = TextPrimary,
+                                            fontWeight = FontWeight.SemiBold,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                        Text(
+                                            text = app.packageName,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = TextSecondary,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                    Checkbox(
+                                        checked = isChecked,
+                                        onCheckedChange = { togglePackage(app.packageName) },
+                                        colors = CheckboxDefaults.colors(
+                                            checkedColor = accentColor,
+                                            uncheckedColor = TextSecondary,
+                                            checkmarkColor = if (accentColor == Color(0xFFF5F5F7)) TextOnAccent else Color.White,
+                                        ),
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Cancel", color = TextSecondary)
+            }
+        },
+        confirmButton = {
+            TextButton(
+                onClick = { onSave(selectedPackages) },
+                modifier = Modifier.testTag("shield_orb_hidden_apps_save"),
+            ) {
+                Text("Save (${selectedPackages.size})", color = HyperCyan, fontWeight = FontWeight.Bold)
+            }
+        },
+    )
+}
+
 private fun shieldOrbActionIcon(actionType: ShieldOrbActionType): ImageVector = when (actionType) {
     ShieldOrbActionType.HOME -> Icons.Rounded.Home
     ShieldOrbActionType.APP -> Icons.Rounded.Apps
     ShieldOrbActionType.TORCH -> Icons.Rounded.FlashlightOn
     ShieldOrbActionType.VOLUME -> Icons.Rounded.VolumeUp
+    ShieldOrbActionType.WIFI_SETTINGS -> Icons.Rounded.Wifi
     ShieldOrbActionType.TOGGLE_FPS -> Icons.Rounded.Speed
+    ShieldOrbActionType.OPEN_HUD -> Icons.Rounded.Dashboard
     ShieldOrbActionType.CYCLE_DNS -> Icons.Rounded.Dns
     ShieldOrbActionType.CYCLE_HZ -> Icons.Rounded.Bolt
     ShieldOrbActionType.CYCLE_ANIM -> Icons.Rounded.Tune

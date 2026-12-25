@@ -710,7 +710,7 @@ private fun DynamicLabModuleViewer(
                             ViewGroup.LayoutParams.MATCH_PARENT,
                             ViewGroup.LayoutParams.MATCH_PARENT,
                         )
-                        setBackgroundColor(AndroidColor.parseColor("#060A18"))
+                        setBackgroundColor(AndroidColor.parseColor("#000000"))
                         settings.apply {
                             javaScriptEnabled = true
                             domStorageEnabled = true

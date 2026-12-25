@@ -59,8 +59,11 @@ import com.rahuldebnath.hypershield.ui.theme.ObsidianInnerRow
 import com.rahuldebnath.hypershield.ui.theme.TextOnAccent
 import com.rahuldebnath.hypershield.ui.theme.TextSecondary
 
-val HyperPrimaryGradient: Brush = Brush.horizontalGradient(
-    colors = listOf(HyperCyan, HyperBlue),
+val HyperPrimaryGradient: Brush = Brush.verticalGradient(
+    colors = listOf(
+        Color(0xEBF5F5F7),
+        Color(0xD4D4D4D8),
+    ),
 )
 
 @Composable

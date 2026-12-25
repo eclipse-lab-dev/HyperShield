@@ -23,10 +23,14 @@ import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
+import android.os.VibrationEffect
+import android.os.Vibrator
+import android.os.VibratorManager
 import android.provider.Settings
 import android.text.TextUtils
 import android.util.TypedValue
 import android.view.Gravity
+import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewOutlineProvider
@@ -42,6 +46,7 @@ import com.rahuldebnath.hypershield.data.CallBlockTarget
 import com.rahuldebnath.hypershield.data.HyperShieldSettingsState
 import com.rahuldebnath.hypershield.data.ShieldOrbAccent
 import com.rahuldebnath.hypershield.data.ShieldOrbActionType
+import com.rahuldebnath.hypershield.data.ShieldOrbGesture
 import com.rahuldebnath.hypershield.data.ShieldOrbMode
 import com.rahuldebnath.hypershield.data.ShieldOrbSlot
 import kotlin.math.abs
@@ -58,10 +63,13 @@ data class ShieldOrbAnchor(
 
 data class ShieldOrbConfig(
     val mode: ShieldOrbMode = ShieldOrbMode.QUICK,
+    val gesture: ShieldOrbGesture = ShieldOrbGesture.TAP,
     val sizeDp: Int = HyperShieldSettingsState.DEFAULT_SHIELD_ORB_SIZE_DP,
     val idleOpacity: Float = HyperShieldSettingsState.DEFAULT_SHIELD_ORB_IDLE_OPACITY,
     val autoTuck: Boolean = true,
-    val accent: ShieldOrbAccent = ShieldOrbAccent.AQUA_CYAN,
+    val moveAsideFullscreen: Boolean = true,
+    val hideOnLandscape: Boolean = false,
+    val accent: ShieldOrbAccent = ShieldOrbAccent.PURE_WHITE,
     val slots: List<ShieldOrbSlot> = HyperShieldSettingsState.DEFAULT_SHIELD_ORB_SLOTS,
 )
 
@@ -105,6 +113,7 @@ class ShieldOrbController(
     private var isDockedLeft: Boolean = true
     private var orbYFraction: Float = 0.48f
     private var isOrbTucked: Boolean = false
+    private var isFullscreenMode: Boolean = false
     private var isDragging: Boolean = false
     private var snapAnimator: ValueAnimator? = null
 
@@ -117,7 +126,11 @@ class ShieldOrbController(
     private var arcAnimGeneration: Int = 0
     private var lastArcClosedElapsedMs: Long = 0L
     private val arcSlotViews = mutableListOf<View>()
+    private val arcSlotCircleHosts = mutableListOf<FrameLayout>()
+    private val arcSlotCentersRelPx = mutableListOf<Pair<Float, Float>>()
     private var arcHudSwitchChip: TextView? = null
+    private var arcHudChipCenterRelPx: Pair<Float, Float>? = null
+    private var swipeHoveredSlotIndex: Int = HOVER_NONE
     private var arcSlotsDirty: Boolean = true
 
     // Torch state (zero-permission CameraManager.setTorchMode on API 23+)
@@ -193,6 +206,7 @@ class ShieldOrbController(
         val slotsOrAccentChanged = clamped.slots != config.slots || clamped.accent != config.accent
         val sizeChanged = clamped.sizeDp != config.sizeDp
         val autoTuckChanged = clamped.autoTuck != config.autoTuck
+        val fullscreenChanged = clamped.moveAsideFullscreen != config.moveAsideFullscreen
         config = clamped
 
         applyOrbAppearance(sizeChanged = sizeChanged)
@@ -202,8 +216,10 @@ class ShieldOrbController(
                 rebuildArcContents()
             }
         }
-        if (autoTuckChanged && !isArcOpenState && !callbacks.isAnyModePanelOpen()) {
-            if (clamped.autoTuck) {
+        if ((autoTuckChanged || fullscreenChanged) && !isArcOpenState && !callbacks.isAnyModePanelOpen()) {
+            if (isFullscreenMode && clamped.moveAsideFullscreen) {
+                applyOrbIdleState(tuck = true, animate = true)
+            } else if (clamped.autoTuck) {
                 scheduleAutoTuck()
             } else {
                 wakeOrb(animate = true)
@@ -211,6 +227,19 @@ class ShieldOrbController(
             }
         } else if (isOrbTucked && !isDragging && !isArcOpenState && !callbacks.isAnyModePanelOpen()) {
             orbVisual?.alpha = clamped.idleOpacity
+        }
+    }
+
+    fun setFullscreenMode(isFullscreen: Boolean) {
+        if (isFullscreenMode == isFullscreen) return
+        isFullscreenMode = isFullscreen
+        if (!isOrbAdded || isDragging || isArcOpenState || callbacks.isAnyModePanelOpen()) return
+        if (isFullscreen && config.moveAsideFullscreen) {
+            mainHandler.removeCallbacks(autoTuckRunnable)
+            applyOrbIdleState(tuck = true, animate = true)
+        } else {
+            wakeOrb(animate = true)
+            scheduleAutoTuck()
         }
     }
 
@@ -443,7 +472,11 @@ class ShieldOrbController(
         arcRoot = null
         arcParams = null
         arcSlotViews.clear()
+        arcSlotCircleHosts.clear()
+        arcSlotCentersRelPx.clear()
         arcHudSwitchChip = null
+        arcHudChipCenterRelPx = null
+        swipeHoveredSlotIndex = HOVER_NONE
         isArcOpenState = false
         isArcClosing = false
 
@@ -531,12 +564,24 @@ class ShieldOrbController(
         }
 
         val touchSlopPx = dpToPx(8f)
+        val swipeTriggerSlopPx = dpToPx(10f)
+        val hitRadiusPx = dpToPx(50f).toFloat()
         container.setOnTouchListener(object : View.OnTouchListener {
             private var startX = 0
             private var startYPos = 0
             private var startRawX = 0f
             private var startRawY = 0f
             private var moved = false
+            private var isLongPressDrag = false
+            private var isSwipeSelecting = false
+            private val longPressRunnable = Runnable {
+                if (!moved && !isSwipeSelecting) {
+                    isLongPressDrag = true
+                    isDragging = true
+                    performSubtleHaptic(container)
+                    visual.animate().scaleX(1.08f).scaleY(1.08f).setDuration(90L).start()
+                }
+            }
 
             override fun onTouch(v: View, event: MotionEvent): Boolean {
                 val lp = orbParams ?: return false
@@ -544,20 +589,53 @@ class ShieldOrbController(
                     MotionEvent.ACTION_DOWN -> {
                         snapAnimator?.cancel()
                         mainHandler.removeCallbacks(autoTuckRunnable)
+                        mainHandler.removeCallbacks(longPressRunnable)
                         wakeOrb(animate = true)
                         startX = lp.x
                         startYPos = lp.y
                         startRawX = event.rawX
                         startRawY = event.rawY
                         moved = false
+                        isLongPressDrag = false
+                        isSwipeSelecting = false
                         isDragging = false
+                        swipeHoveredSlotIndex = HOVER_NONE
                         visual.animate().scaleX(0.92f).scaleY(0.92f).setDuration(80L).start()
+                        if (config.gesture == ShieldOrbGesture.SWIPE) {
+                            mainHandler.postDelayed(longPressRunnable, SWIPE_LONG_PRESS_DRAG_MS)
+                        }
                         true
                     }
                     MotionEvent.ACTION_MOVE -> {
                         val dx = event.rawX - startRawX
                         val dy = event.rawY - startRawY
+                        val dist = kotlin.math.hypot(dx.toDouble(), dy.toDouble()).toFloat()
+
+                        if (config.gesture == ShieldOrbGesture.SWIPE && !isLongPressDrag) {
+                            if (!isSwipeSelecting && dist > swipeTriggerSlopPx) {
+                                mainHandler.removeCallbacks(longPressRunnable)
+                                isSwipeSelecting = true
+                                moved = true
+                                if (!isArcOpenState) {
+                                    openQuickArc()
+                                }
+                                performSubtleHaptic(container)
+                            }
+                            if (isSwipeSelecting) {
+                                val nextHover = findHoveredArcSlot(event.rawX, event.rawY, hitRadiusPx)
+                                if (nextHover != swipeHoveredSlotIndex) {
+                                    swipeHoveredSlotIndex = nextHover
+                                    applyArcHoverVisuals(nextHover)
+                                    if (nextHover != HOVER_NONE) {
+                                        performSubtleHaptic(container)
+                                    }
+                                }
+                            }
+                            return true
+                        }
+
                         if (!moved && (abs(dx) > touchSlopPx || abs(dy) > touchSlopPx)) {
+                            mainHandler.removeCallbacks(longPressRunnable)
                             moved = true
                             isDragging = true
                             if (isArcOpenState) {
@@ -585,6 +663,7 @@ class ShieldOrbController(
                         true
                     }
                     MotionEvent.ACTION_UP -> {
+                        mainHandler.removeCallbacks(longPressRunnable)
                         visual.animate()
                             .scaleX(1.0f)
                             .scaleY(1.0f)
@@ -592,21 +671,58 @@ class ShieldOrbController(
                             .setInterpolator(OvershootInterpolator(1.5f))
                             .start()
                         isDragging = false
-                        if (moved) {
+                        if (isSwipeSelecting) {
+                            val chosen = swipeHoveredSlotIndex
+                            swipeHoveredSlotIndex = HOVER_NONE
+                            applyArcHoverVisuals(HOVER_NONE)
+                            isSwipeSelecting = false
+                            when {
+                                chosen in 0 until HyperShieldSettingsState.SHIELD_ORB_SLOT_COUNT -> {
+                                    val slots = config.slots.ifEmpty { HyperShieldSettingsState.DEFAULT_SHIELD_ORB_SLOTS }
+                                    val slot = slots.getOrElse(chosen) { HyperShieldSettingsState.DEFAULT_SHIELD_ORB_SLOTS[chosen] }
+                                    executeOrbSlotAction(slot)
+                                    if (slot.type == ShieldOrbActionType.TORCH ||
+                                        slot.type == ShieldOrbActionType.TOGGLE_FPS ||
+                                        slot.type == ShieldOrbActionType.CYCLE_DNS ||
+                                        slot.type == ShieldOrbActionType.CYCLE_HZ ||
+                                        slot.type == ShieldOrbActionType.CYCLE_ANIM ||
+                                        slot.type == ShieldOrbActionType.CYCLE_CALL_BLOCK ||
+                                        slot.type == ShieldOrbActionType.TOGGLE_DND
+                                    ) {
+                                        closeQuickArc()
+                                    }
+                                }
+                                chosen == HOVER_HUD_CHIP -> {
+                                    closeQuickArc {
+                                        callbacks.onSwitchToHudMode()
+                                    }
+                                }
+                                else -> closeQuickArc()
+                            }
+                            scheduleAutoTuck()
+                        } else if (moved) {
                             snapOrbToNearestEdge()
                             scheduleAutoTuck()
                         } else {
                             v.performClick()
                             callbacks.onOrbPrimaryTap()
                         }
+                        isLongPressDrag = false
                         true
                     }
                     MotionEvent.ACTION_CANCEL -> {
+                        mainHandler.removeCallbacks(longPressRunnable)
                         visual.animate().scaleX(1.0f).scaleY(1.0f).setDuration(100L).start()
                         isDragging = false
-                        if (moved) {
+                        if (isSwipeSelecting) {
+                            swipeHoveredSlotIndex = HOVER_NONE
+                            applyArcHoverVisuals(HOVER_NONE)
+                            isSwipeSelecting = false
+                            closeQuickArc()
+                        } else if (moved) {
                             snapOrbToNearestEdge()
                         }
+                        isLongPressDrag = false
                         scheduleAutoTuck()
                         true
                     }
@@ -718,12 +834,16 @@ class ShieldOrbController(
         if (animate) {
             visual.animate()
                 .translationX(0f)
+                .scaleX(1f)
+                .scaleY(1f)
                 .alpha(1f)
                 .setDuration(140L)
                 .setInterpolator(PathInterpolator(0.22f, 1f, 0.36f, 1f))
                 .start()
         } else {
             visual.translationX = 0f
+            visual.scaleX = 1f
+            visual.scaleY = 1f
             visual.alpha = 1f
         }
     }
@@ -732,26 +852,41 @@ class ShieldOrbController(
         val visual = orbVisual ?: return
         isOrbTucked = tuck
         val sizePx = dpToPx(config.sizeDp.toFloat())
-        val tuckPx = if (tuck) {
-            val amount = (sizePx * 0.42f) + dpToPx(ORB_TOUCH_PAD_DP + ORB_EDGE_MARGIN_DP)
+        val shouldTuckHalf = tuck || (isFullscreenMode && config.moveAsideFullscreen)
+        val tuckPx = if (shouldTuckHalf) {
+            val tuckRatio = if (isFullscreenMode && config.moveAsideFullscreen) 0.56f else 0.48f
+            val amount = (sizePx * tuckRatio) + dpToPx(ORB_TOUCH_PAD_DP + ORB_EDGE_MARGIN_DP)
             if (isDockedLeft) -amount else amount
         } else {
             0f
         }
-        val targetAlpha = config.idleOpacity.coerceIn(
-            HyperShieldSettingsState.MIN_SHIELD_ORB_IDLE_OPACITY,
-            HyperShieldSettingsState.MAX_SHIELD_ORB_IDLE_OPACITY,
-        )
+        val targetAlpha = if (shouldTuckHalf) {
+            config.idleOpacity.coerceIn(
+                HyperShieldSettingsState.MIN_SHIELD_ORB_IDLE_OPACITY,
+                0.65f,
+            )
+        } else {
+            config.idleOpacity.coerceIn(
+                HyperShieldSettingsState.MIN_SHIELD_ORB_IDLE_OPACITY,
+                HyperShieldSettingsState.MAX_SHIELD_ORB_IDLE_OPACITY,
+            )
+        }
+        val targetScaleX = if (shouldTuckHalf) 0.88f else 1f
+        val targetScaleY = if (shouldTuckHalf) 1.08f else 1f
         visual.animate().cancel()
         if (animate) {
             visual.animate()
                 .translationX(tuckPx)
+                .scaleX(targetScaleX)
+                .scaleY(targetScaleY)
                 .alpha(targetAlpha)
                 .setDuration(260L)
                 .setInterpolator(PathInterpolator(0.4f, 0f, 0.2f, 1f))
                 .start()
         } else {
             visual.translationX = tuckPx
+            visual.scaleX = targetScaleX
+            visual.scaleY = targetScaleY
             visual.alpha = targetAlpha
         }
     }
@@ -821,7 +956,10 @@ class ShieldOrbController(
         val root = arcRoot ?: return
         root.removeAllViews()
         arcSlotViews.clear()
+        arcSlotCircleHosts.clear()
+        arcSlotCentersRelPx.clear()
         arcHudSwitchChip = null
+        arcHudChipCenterRelPx = null
         arcSlotsDirty = false
 
         val arcW = dpToPx(ARC_WIDTH_DP)
@@ -848,18 +986,22 @@ class ShieldOrbController(
             val leftPx = (centerX - slotItemW / 2f).roundToInt().coerceIn(0, (arcW - slotItemW).coerceAtLeast(0))
             val topPx = (centerY - slotItemH / 2f).roundToInt().coerceIn(0, (arcH - slotItemH).coerceAtLeast(0))
 
-            val itemView = buildArcSlotButton(slot, accentColor, slotItemW)
+            val (itemView, circleHost) = buildArcSlotButton(slot, accentColor, slotItemW)
             itemView.layoutParams = FrameLayout.LayoutParams(slotItemW, slotItemH).apply {
                 leftMargin = leftPx
                 topMargin = topPx
             }
             root.addView(itemView)
             arcSlotViews.add(itemView)
+            arcSlotCircleHosts.add(circleHost)
+            arcSlotCentersRelPx.add((leftPx + slotItemW / 2f) to (topPx + dpToPx(21f).toFloat()))
         }
 
         // Compact "HUD" mode-switch chip right beside the orb
         val chipW = dpToPx(54f)
         val chipH = dpToPx(32f)
+        val chipLeft = if (dockLeft) dpToPx(4f) else (arcW - chipW - dpToPx(4f)).coerceAtLeast(0)
+        val chipTop = (originY - chipH / 2f).roundToInt()
         val hudChip = TextView(context).apply {
             text = if (dockLeft) "HUD ›" else "‹ HUD"
             gravity = Gravity.CENTER
@@ -875,8 +1017,8 @@ class ShieldOrbController(
             }
             elevation = dpToPx(5f).toFloat()
             layoutParams = FrameLayout.LayoutParams(chipW, chipH).apply {
-                leftMargin = if (dockLeft) dpToPx(4f) else (arcW - chipW - dpToPx(4f)).coerceAtLeast(0)
-                topMargin = (originY - chipH / 2f).roundToInt()
+                leftMargin = chipLeft
+                topMargin = chipTop
             }
             setOnClickListener {
                 animateQuickTap(this)
@@ -886,6 +1028,7 @@ class ShieldOrbController(
             }
         }
         arcHudSwitchChip = hudChip
+        arcHudChipCenterRelPx = (chipLeft + chipW / 2f) to (chipTop + chipH / 2f)
         root.addView(hudChip)
     }
 
@@ -893,15 +1036,15 @@ class ShieldOrbController(
         slot: ShieldOrbSlot,
         accentColor: Int,
         containerWidthPx: Int,
-    ): LinearLayout {
+    ): Pair<LinearLayout, FrameLayout> {
         val isActive = isSlotCurrentlyActive(slot.type)
         val circleSizePx = dpToPx(42f)
         val circleBg = GradientDrawable().apply {
             shape = GradientDrawable.OVAL
-            setColor(if (isActive) withAlpha(accentColor, 0.28f) else COLOR_ORB_GLASS_BG)
+            setColor(if (isActive) withAlpha(accentColor, 0.26f) else COLOR_ORB_GLASS_BG)
             setStroke(
                 dpToPx(if (isActive) 1.4f else 1.0f),
-                if (isActive) accentColor else Color.parseColor("#47FFFFFF"),
+                if (isActive) accentColor else Color.parseColor("#3DFFFFFF"),
             )
         }
 
@@ -957,7 +1100,7 @@ class ShieldOrbController(
             background = GradientDrawable().apply {
                 shape = GradientDrawable.RECTANGLE
                 cornerRadius = dpToPx(7f).toFloat()
-                setColor(Color.parseColor("#C8080F22"))
+                setColor(Color.parseColor("#C409090B"))
             }
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT,
@@ -969,7 +1112,7 @@ class ShieldOrbController(
             }
         }
 
-        return LinearLayout(context).apply {
+        val container = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_HORIZONTAL
             isClickable = true
@@ -980,6 +1123,93 @@ class ShieldOrbController(
                 animateQuickTap(circleHost)
                 executeOrbSlotAction(slot)
             }
+        }
+        return container to circleHost
+    }
+
+    private fun findHoveredArcSlot(rawX: Float, rawY: Float, hitRadiusPx: Float): Int {
+        val lp = arcParams ?: return HOVER_NONE
+        val root = arcRoot ?: return HOVER_NONE
+        val loc = IntArray(2)
+        root.getLocationOnScreen(loc)
+        val winX = if (loc[0] != 0 || loc[1] != 0) loc[0].toFloat() else lp.x.toFloat()
+        val winY = if (loc[0] != 0 || loc[1] != 0) loc[1].toFloat() else lp.y.toFloat()
+
+        var bestIndex = HOVER_NONE
+        var bestDist = hitRadiusPx
+        for (i in arcSlotCentersRelPx.indices) {
+            val (cxRel, cyRel) = arcSlotCentersRelPx[i]
+            val dist = kotlin.math.hypot((rawX - (winX + cxRel)).toDouble(), (rawY - (winY + cyRel)).toDouble()).toFloat()
+            if (dist < bestDist) {
+                bestDist = dist
+                bestIndex = i
+            }
+        }
+        arcHudChipCenterRelPx?.let { (cxRel, cyRel) ->
+            val dist = kotlin.math.hypot((rawX - (winX + cxRel)).toDouble(), (rawY - (winY + cyRel)).toDouble()).toFloat()
+            if (dist < bestDist && dist < dpToPx(42f).toFloat()) {
+                bestIndex = HOVER_HUD_CHIP
+            }
+        }
+        return bestIndex
+    }
+
+    private fun applyArcHoverVisuals(hoveredIndex: Int) {
+        val accentColor = config.accent.colorInt
+        val slots = config.slots.ifEmpty { HyperShieldSettingsState.DEFAULT_SHIELD_ORB_SLOTS }
+        arcSlotCircleHosts.forEachIndexed { idx, host ->
+            val isHovered = idx == hoveredIndex
+            val slotType = slots.getOrNull(idx)?.type ?: ShieldOrbActionType.HOME
+            val isActive = isSlotCurrentlyActive(slotType)
+            val targetScale = if (isHovered) 1.24f else 1.0f
+            host.animate().scaleX(targetScale).scaleY(targetScale).setDuration(90L).start()
+            (host.background as? GradientDrawable)?.apply {
+                setColor(
+                    when {
+                        isHovered -> withAlpha(accentColor, 0.36f)
+                        isActive -> withAlpha(accentColor, 0.26f)
+                        else -> COLOR_ORB_GLASS_BG
+                    },
+                )
+                setStroke(
+                    dpToPx(if (isHovered || isActive) 1.6f else 1.0f),
+                    if (isHovered || isActive) accentColor else Color.parseColor("#3DFFFFFF"),
+                )
+            }
+        }
+        arcHudSwitchChip?.let { chip ->
+            val chipHovered = hoveredIndex == HOVER_HUD_CHIP
+            chip.animate().scaleX(if (chipHovered) 1.18f else 1f).scaleY(if (chipHovered) 1.18f else 1f).setDuration(90L).start()
+            (chip.background as? GradientDrawable)?.setStroke(
+                dpToPx(if (chipHovered) 1.8f else 1.1f),
+                if (chipHovered) accentColor else blendAccentRim(accentColor),
+            )
+        }
+    }
+
+    private fun performSubtleHaptic(anchorView: View) {
+        try {
+            val vibrator = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                (context.getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as? VibratorManager)?.defaultVibrator
+            } else {
+                @Suppress("DEPRECATION")
+                context.getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
+            }
+            if (vibrator?.hasVibrator() == true) {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    vibrator.vibrate(VibrationEffect.createPredefined(VibrationEffect.EFFECT_TICK))
+                } else {
+                    vibrator.vibrate(VibrationEffect.createOneShot(12L, VibrationEffect.DEFAULT_AMPLITUDE))
+                }
+                return
+            }
+        } catch (_: Throwable) {
+            // Fall through to View haptic fallback
+        }
+        try {
+            anchorView.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+        } catch (_: Throwable) {
+            // Safely ignore
         }
     }
 
@@ -1066,6 +1296,30 @@ class ShieldOrbController(
                     )
                 } catch (_: Exception) {
                     Toast.makeText(context, "Unable to open volume panel", Toast.LENGTH_SHORT).show()
+                }
+            }
+            ShieldOrbActionType.WIFI_SETTINGS -> {
+                closeQuickArc()
+                try {
+                    val wifiIntent = Intent(Settings.ACTION_WIFI_SETTINGS).apply {
+                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    }
+                    context.startActivity(wifiIntent)
+                } catch (_: Exception) {
+                    try {
+                        context.startActivity(
+                            Intent(Settings.ACTION_SETTINGS).apply {
+                                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                            },
+                        )
+                    } catch (_: Exception) {
+                        Toast.makeText(context, "Unable to open Wi-Fi Settings", Toast.LENGTH_SHORT).show()
+                    }
+                }
+            }
+            ShieldOrbActionType.OPEN_HUD -> {
+                closeQuickArc {
+                    callbacks.onSwitchToHudMode()
                 }
             }
             ShieldOrbActionType.TOGGLE_FPS -> {
@@ -1432,6 +1686,17 @@ class ShieldOrbController(
                     canvas.drawArc(RectF(w * 0.20f, h * 0.18f, w * 0.82f, h * 0.82f), 55f, 250f, false, strokePaint)
                     canvas.drawArc(RectF(w * 0.40f, h * 0.22f, w * 0.86f, h * 0.72f), 115f, 165f, false, strokePaint)
                 }
+                ShieldOrbActionType.WIFI_SETTINGS -> {
+                    canvas.drawArc(RectF(w * 0.12f, h * 0.24f, w * 0.88f, h * 0.96f), 222f, 96f, false, strokePaint)
+                    canvas.drawArc(RectF(w * 0.25f, h * 0.40f, w * 0.75f, h * 0.90f), 222f, 96f, false, strokePaint)
+                    canvas.drawCircle(cx, h * 0.74f, s * 0.085f, fillPaint)
+                }
+                ShieldOrbActionType.OPEN_HUD -> {
+                    val r = s * 0.10f
+                    canvas.drawRoundRect(RectF(w * 0.16f, h * 0.20f, w * 0.84f, h * 0.80f), r, r, strokePaint)
+                    canvas.drawLine(w * 0.28f, h * 0.40f, w * 0.72f, h * 0.40f, strokePaint)
+                    canvas.drawLine(w * 0.28f, h * 0.60f, w * 0.56f, h * 0.60f, strokePaint)
+                }
                 ShieldOrbActionType.APP -> {
                     val r = s * 0.09f
                     canvas.drawRoundRect(RectF(w * 0.18f, h * 0.18f, w * 0.44f, h * 0.44f), r, r, strokePaint)
@@ -1454,6 +1719,10 @@ class ShieldOrbController(
         private const val ARC_ORB_GAP_DP = 6f
         private const val ARC_SAFE_VERTICAL_MARGIN_DP = 20f
 
+        private const val HOVER_NONE = -1
+        private const val HOVER_HUD_CHIP = -2
+        private const val SWIPE_LONG_PRESS_DRAG_MS = 320L
+
         private const val MORPH_START_SCALE = 0.15f
         private const val MORPH_OPEN_DURATION_MS = 230L
         private const val MORPH_CLOSE_DURATION_MS = 180L
@@ -1463,8 +1732,8 @@ class ShieldOrbController(
         private val MORPH_OPEN_INTERPOLATOR = PathInterpolator(0.22f, 1.08f, 0.36f, 1f)
         private val MORPH_CLOSE_INTERPOLATOR = PathInterpolator(0.4f, 0f, 1f, 1f)
 
-        private val COLOR_ORB_GLASS_BG = Color.parseColor("#E60B1228")
-        private val COLOR_ARC_CHIP_BG = Color.parseColor("#EC0B1228")
-        private val COLOR_TEXT_PRIMARY = Color.parseColor("#F8FAFC")
+        private val COLOR_ORB_GLASS_BG = Color.parseColor("#C2141417")
+        private val COLOR_ARC_CHIP_BG = Color.parseColor("#CC141417")
+        private val COLOR_TEXT_PRIMARY = Color.parseColor("#F5F5F7")
     }
 }

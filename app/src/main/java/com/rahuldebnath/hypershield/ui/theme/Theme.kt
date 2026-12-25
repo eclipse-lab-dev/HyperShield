@@ -35,7 +35,7 @@ private val HyperShieldColorScheme = darkColorScheme(
     surfaceContainerLow = ObsidianSurface,
     surfaceContainer = ObsidianCard,
     surfaceContainerHigh = ObsidianCardElevated,
-    surfaceContainerHighest = Color(0xFF1F2B4D),
+    surfaceContainerHighest = Color(0xFF222226),
     outline = ObsidianBorder,
     outlineVariant = ObsidianBorderHighlight,
 )

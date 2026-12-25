@@ -471,14 +471,19 @@ fun HyperShieldApp(
                                 onChangeScale = { viewModel.setFpsOverlayScale(it) },
                                 onChangeOpacity = { viewModel.setFpsOverlayOpacity(it) },
                                 onSelectShieldOrbMode = { viewModel.setShieldOrbMode(it) },
+                                onSelectShieldOrbGesture = { viewModel.setShieldOrbGesture(it) },
                                 onPreviewShieldOrbAppearance = { sizeDp, idleOpacity, accent ->
                                     viewModel.previewShieldOrbAppearance(sizeDp, idleOpacity, accent)
                                 },
                                 onChangeShieldOrbSizeDp = { viewModel.setShieldOrbSizeDp(it) },
                                 onChangeShieldOrbIdleOpacity = { viewModel.setShieldOrbIdleOpacity(it) },
                                 onToggleShieldOrbAutoTuck = { viewModel.setShieldOrbAutoTuck(it) },
+                                onToggleShieldOrbMoveAsideFullscreen = { viewModel.setShieldOrbMoveAsideFullscreen(it) },
+                                onToggleShieldOrbHideOnLandscape = { viewModel.setShieldOrbHideOnLandscape(it) },
+                                onChangeShieldOrbHiddenApps = { viewModel.setShieldOrbHiddenApps(it) },
                                 onSelectShieldOrbAccent = { viewModel.setShieldOrbAccent(it) },
                                 onChangeShieldOrbSlots = { viewModel.setShieldOrbSlots(it) },
+                                onResetShieldOrbDefaults = { viewModel.resetShieldOrbDefaults() },
                                 onToggleLockHudPosition = { viewModel.setLockHudPosition(it) },
                                 onSelectTelemetryRefreshMs = { viewModel.setTelemetryRefreshIntervalMs(it) },
                                 onToggleThermalAlert = { viewModel.setThermalAlertEnabled(it) },
@@ -581,13 +586,13 @@ private fun FloatingGlassBottomNavBar(
             .shadow(
                 elevation = 16.dp,
                 shape = barShape,
-                ambientColor = Color(0x80000000),
-                spotColor = HyperCyan.copy(alpha = 0.24f),
+                ambientColor = Color(0xB3000000),
+                spotColor = Color(0x2EFFFFFF),
             )
             .clip(barShape)
             .background(
                 Brush.verticalGradient(
-                    colors = listOf(Color(0xD9131E3E), Color(0xEB080E22)),
+                    colors = listOf(Color(0xC21C1C20), Color(0xD90A0A0C)),
                 ),
             )
             .border(
@@ -615,7 +620,13 @@ private fun FloatingGlassBottomNavBar(
                         .clip(itemShape)
                         .then(
                             if (selected) {
-                                Modifier.background(HyperPrimaryGradient)
+                                Modifier
+                                    .background(
+                                        Brush.verticalGradient(
+                                            colors = listOf(Color(0x2BFFFFFF), Color(0x14FFFFFF)),
+                                        ),
+                                    )
+                                    .border(1.dp, Color(0x3BFFFFFF), itemShape)
                             } else {
                                 Modifier.background(Color.Transparent)
                             },
@@ -632,13 +643,13 @@ private fun FloatingGlassBottomNavBar(
                         Icon(
                             imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
                             contentDescription = label,
-                            tint = if (selected) TextOnAccent else TextSecondary,
+                            tint = if (selected) TextPrimary else TextSecondary,
                             modifier = Modifier.size(20.dp),
                         )
                         Text(
                             text = label,
                             style = MaterialTheme.typography.labelSmall,
-                            color = if (selected) TextOnAccent else TextSecondary,
+                            color = if (selected) TextPrimary else TextSecondary,
                             fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,

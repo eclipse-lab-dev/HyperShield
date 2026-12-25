@@ -16,6 +16,7 @@ import com.rahuldebnath.hypershield.data.FpsOverlayPreset
 import com.rahuldebnath.hypershield.data.HyperShieldPreferences
 import com.rahuldebnath.hypershield.data.HyperShieldSettingsState
 import com.rahuldebnath.hypershield.data.ShieldOrbAccent
+import com.rahuldebnath.hypershield.data.ShieldOrbGesture
 import com.rahuldebnath.hypershield.data.ShieldOrbMode
 import com.rahuldebnath.hypershield.data.ShieldOrbSlot
 import com.rahuldebnath.hypershield.gameturbo.FloatingFpsService
@@ -717,6 +718,67 @@ class HyperShieldViewModel(application: Application) : AndroidViewModel(applicat
         viewModelScope.launch {
             preferences.setShieldOrbSlots(normalized)
             val updated = settings.value.copy(shieldOrbSlots = normalized)
+            if (updated.hasAnyOverlayEnabled) {
+                FloatingFpsService.syncWithSettings(appContext, updated)
+            }
+        }
+    }
+
+    fun setShieldOrbGesture(gesture: ShieldOrbGesture) {
+        viewModelScope.launch {
+            preferences.setShieldOrbGesture(gesture)
+            val updated = settings.value.copy(shieldOrbGesture = gesture)
+            if (updated.hasAnyOverlayEnabled) {
+                FloatingFpsService.syncWithSettings(appContext, updated)
+            }
+        }
+    }
+
+    fun setShieldOrbMoveAsideFullscreen(enabled: Boolean) {
+        viewModelScope.launch {
+            preferences.setShieldOrbMoveAsideFullscreen(enabled)
+            val updated = settings.value.copy(shieldOrbMoveAsideFullscreen = enabled)
+            if (updated.hasAnyOverlayEnabled) {
+                FloatingFpsService.syncWithSettings(appContext, updated)
+            }
+        }
+    }
+
+    fun setShieldOrbHideOnLandscape(enabled: Boolean) {
+        viewModelScope.launch {
+            preferences.setShieldOrbHideOnLandscape(enabled)
+            val updated = settings.value.copy(shieldOrbHideOnLandscape = enabled)
+            if (updated.hasAnyOverlayEnabled) {
+                FloatingFpsService.syncWithSettings(appContext, updated)
+            }
+        }
+    }
+
+    fun setShieldOrbHiddenApps(packages: Set<String>) {
+        viewModelScope.launch {
+            preferences.setShieldOrbHiddenApps(packages)
+            val updated = settings.value.copy(shieldOrbHiddenApps = packages)
+            if (updated.hasAnyOverlayEnabled) {
+                FloatingFpsService.syncWithSettings(appContext, updated)
+            }
+        }
+    }
+
+    fun resetShieldOrbDefaults() {
+        viewModelScope.launch {
+            preferences.resetShieldOrbDefaults()
+            val updated = settings.value.copy(
+                shieldOrbMode = ShieldOrbMode.QUICK,
+                shieldOrbGesture = ShieldOrbGesture.TAP,
+                shieldOrbSizeDp = HyperShieldSettingsState.DEFAULT_SHIELD_ORB_SIZE_DP,
+                shieldOrbIdleOpacity = HyperShieldSettingsState.DEFAULT_SHIELD_ORB_IDLE_OPACITY,
+                shieldOrbAutoTuck = true,
+                shieldOrbMoveAsideFullscreen = true,
+                shieldOrbHideOnLandscape = false,
+                shieldOrbHiddenApps = emptySet(),
+                shieldOrbAccent = ShieldOrbAccent.PURE_WHITE,
+                shieldOrbSlots = HyperShieldSettingsState.DEFAULT_SHIELD_ORB_SLOTS,
+            )
             if (updated.hasAnyOverlayEnabled) {
                 FloatingFpsService.syncWithSettings(appContext, updated)
             }

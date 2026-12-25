@@ -67,6 +67,7 @@ import com.rahuldebnath.hypershield.data.GameSessionRecord
 import com.rahuldebnath.hypershield.data.HyperShieldPreferences
 import com.rahuldebnath.hypershield.data.HyperShieldSettingsState
 import com.rahuldebnath.hypershield.data.ShieldOrbAccent
+import com.rahuldebnath.hypershield.data.ShieldOrbGesture
 import com.rahuldebnath.hypershield.data.ShieldOrbMode
 import com.rahuldebnath.hypershield.data.ShieldOrbSlot
 import com.rahuldebnath.hypershield.hardware.ChargingGlowOverlay
@@ -138,10 +139,14 @@ class FloatingFpsService : Service() {
     private var activeScale: Float = 1.0f
     private var activeOpacity: Float = 0.88f
     private var shieldOrbMode: ShieldOrbMode = ShieldOrbMode.QUICK
+    private var shieldOrbGesture: ShieldOrbGesture = ShieldOrbGesture.TAP
     private var shieldOrbSizeDp: Int = HyperShieldSettingsState.DEFAULT_SHIELD_ORB_SIZE_DP
     private var shieldOrbIdleOpacity: Float = HyperShieldSettingsState.DEFAULT_SHIELD_ORB_IDLE_OPACITY
     private var shieldOrbAutoTuck: Boolean = true
-    private var shieldOrbAccent: ShieldOrbAccent = ShieldOrbAccent.AQUA_CYAN
+    private var shieldOrbMoveAsideFullscreen: Boolean = true
+    private var shieldOrbHideOnLandscape: Boolean = false
+    private var shieldOrbHiddenApps: Set<String> = emptySet()
+    private var shieldOrbAccent: ShieldOrbAccent = ShieldOrbAccent.PURE_WHITE
     private var shieldOrbSlots: List<ShieldOrbSlot> = HyperShieldSettingsState.DEFAULT_SHIELD_ORB_SLOTS
     private var lockHudPosition: Boolean = false
     private var telemetryRefreshIntervalMs: Long = HyperShieldSettingsState.DEFAULT_TELEMETRY_REFRESH_MS
@@ -170,6 +175,8 @@ class FloatingFpsService : Service() {
 
     private var hasLoadedInitialState: Boolean = false
     private var activeSelectedGamePkg: String? = null
+    private var currentForegroundPkg: String? = null
+    private var isLandscapeOrientation: Boolean = false
     private var activeGameSession: ActiveGameSession? = null
     private var lastProcessedUsageEventTs: Long = 0L
     private var isChoreographerActive = false
@@ -236,9 +243,12 @@ class FloatingFpsService : Service() {
 
     private fun buildShieldOrbConfig(): ShieldOrbConfig = ShieldOrbConfig(
         mode = shieldOrbMode,
+        gesture = shieldOrbGesture,
         sizeDp = shieldOrbSizeDp,
         idleOpacity = shieldOrbIdleOpacity,
         autoTuck = shieldOrbAutoTuck,
+        moveAsideFullscreen = shieldOrbMoveAsideFullscreen,
+        hideOnLandscape = shieldOrbHideOnLandscape,
         accent = shieldOrbAccent,
         slots = shieldOrbSlots,
     )
@@ -407,7 +417,8 @@ class FloatingFpsService : Service() {
     private fun needsUsagePolling(): Boolean =
         autoSelectedGamesOnly ||
             sidebarAutoGamesOnly ||
-            (autoGamePackages.isNotEmpty() && HardwareTelemetry.hasUsageStatsPermission(this))
+            (autoGamePackages.isNotEmpty() && HardwareTelemetry.hasUsageStatsPermission(this)) ||
+            (shieldOrbHiddenApps.isNotEmpty() && HardwareTelemetry.hasUsageStatsPermission(this))
 
     private fun isFpsPillCurrentlyVisible(): Boolean =
         alwaysShowNormalUse || (autoSelectedGamesOnly && activeSelectedGamePkg != null)
@@ -705,6 +716,7 @@ class FloatingFpsService : Service() {
 
     override fun onCreate() {
         super.onCreate()
+        isLandscapeOrientation = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
         windowManager = getSystemService(Context.WINDOW_SERVICE) as WindowManager
         preferences = HyperShieldPreferences(applicationContext)
         hudSidebarController = HudSidebarController(
@@ -843,6 +855,9 @@ class FloatingFpsService : Service() {
         intent.getStringExtra(EXTRA_SHIELD_ORB_MODE)?.let {
             shieldOrbMode = ShieldOrbMode.fromId(it)
         }
+        intent.getStringExtra(EXTRA_SHIELD_ORB_GESTURE)?.let {
+            shieldOrbGesture = ShieldOrbGesture.fromId(it)
+        }
         if (intent.hasExtra(EXTRA_SHIELD_ORB_SIZE_DP)) {
             shieldOrbSizeDp = intent.getIntExtra(EXTRA_SHIELD_ORB_SIZE_DP, shieldOrbSizeDp).coerceIn(
                 HyperShieldSettingsState.MIN_SHIELD_ORB_SIZE_DP,
@@ -857,6 +872,21 @@ class FloatingFpsService : Service() {
         }
         if (intent.hasExtra(EXTRA_SHIELD_ORB_AUTO_TUCK)) {
             shieldOrbAutoTuck = intent.getBooleanExtra(EXTRA_SHIELD_ORB_AUTO_TUCK, shieldOrbAutoTuck)
+        }
+        if (intent.hasExtra(EXTRA_SHIELD_ORB_MOVE_ASIDE_FULLSCREEN)) {
+            shieldOrbMoveAsideFullscreen = intent.getBooleanExtra(
+                EXTRA_SHIELD_ORB_MOVE_ASIDE_FULLSCREEN,
+                shieldOrbMoveAsideFullscreen,
+            )
+        }
+        if (intent.hasExtra(EXTRA_SHIELD_ORB_HIDE_ON_LANDSCAPE)) {
+            shieldOrbHideOnLandscape = intent.getBooleanExtra(
+                EXTRA_SHIELD_ORB_HIDE_ON_LANDSCAPE,
+                shieldOrbHideOnLandscape,
+            )
+        }
+        if (intent.hasExtra(EXTRA_SHIELD_ORB_HIDDEN_APPS)) {
+            shieldOrbHiddenApps = intent.getStringArrayListExtra(EXTRA_SHIELD_ORB_HIDDEN_APPS)?.toSet() ?: emptySet()
         }
         intent.getStringExtra(EXTRA_SHIELD_ORB_ACCENT)?.let {
             shieldOrbAccent = ShieldOrbAccent.fromId(it)
@@ -1029,7 +1059,9 @@ class FloatingFpsService : Service() {
 
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
+        isLandscapeOrientation = newConfig.orientation == Configuration.ORIENTATION_LANDSCAPE
         hudSidebarController?.onConfigurationChanged()
+        evaluateOverlayVisibility()
         clampFpsPillToScreenBounds()
         updateCrosshairWindow()
     }
@@ -1098,6 +1130,7 @@ class FloatingFpsService : Service() {
             HyperShieldSettingsState.MAX_OVERLAY_OPACITY,
         )
         shieldOrbMode = state.shieldOrbMode
+        shieldOrbGesture = state.shieldOrbGesture
         shieldOrbSizeDp = state.shieldOrbSizeDp.coerceIn(
             HyperShieldSettingsState.MIN_SHIELD_ORB_SIZE_DP,
             HyperShieldSettingsState.MAX_SHIELD_ORB_SIZE_DP,
@@ -1107,6 +1140,9 @@ class FloatingFpsService : Service() {
             HyperShieldSettingsState.MAX_SHIELD_ORB_IDLE_OPACITY,
         )
         shieldOrbAutoTuck = state.shieldOrbAutoTuck
+        shieldOrbMoveAsideFullscreen = state.shieldOrbMoveAsideFullscreen
+        shieldOrbHideOnLandscape = state.shieldOrbHideOnLandscape
+        shieldOrbHiddenApps = state.shieldOrbHiddenApps
         shieldOrbAccent = state.shieldOrbAccent
         shieldOrbSlots = HyperShieldPreferences.normalizeShieldOrbSlots(state.shieldOrbSlots)
         lockHudPosition = state.lockHudPosition
@@ -2037,10 +2073,17 @@ class FloatingFpsService : Service() {
         }
 
         val showFpsPill = isFpsPillCurrentlyVisible()
-        val showEdgeHandle = sidebarAlwaysShow || (sidebarAutoGamesOnly && activeSelectedGamePkg != null)
+        val hiddenByLandscape = shieldOrbHideOnLandscape && isLandscapeOrientation
+        val hiddenByApp = currentForegroundPkg != null && currentForegroundPkg in shieldOrbHiddenApps
+        val showEdgeHandle =
+            (sidebarAlwaysShow || (sidebarAutoGamesOnly && activeSelectedGamePkg != null)) &&
+                !hiddenByLandscape &&
+                !hiddenByApp
 
         setPillAnimatedVisible(showFpsPill)
 
+        // Zero-Accessibility fullscreen heuristic: landscape or an active selected game
+        hudSidebarController?.setFullscreenMode(isLandscapeOrientation || activeSelectedGamePkg != null)
         hudSidebarController?.setVisible(showEdgeHandle)
         updateCrosshairWindow()
 
@@ -2478,10 +2521,18 @@ class FloatingFpsService : Service() {
                 event.eventType == UsageEvents.Event.MOVE_TO_BACKGROUND
             }
 
-            if (isResumed && pkg in autoGamePackages) {
-                updateActiveSelectedGame(pkg)
-            } else if (isStopped && pkg == activeSelectedGamePkg) {
-                updateActiveSelectedGame(null)
+            if (isResumed) {
+                currentForegroundPkg = pkg
+                if (pkg in autoGamePackages) {
+                    updateActiveSelectedGame(pkg)
+                }
+            } else if (isStopped) {
+                if (pkg == currentForegroundPkg) {
+                    currentForegroundPkg = null
+                }
+                if (pkg == activeSelectedGamePkg) {
+                    updateActiveSelectedGame(null)
+                }
             }
         }
     }
@@ -3108,9 +3159,13 @@ class FloatingFpsService : Service() {
         const val EXTRA_SCALE = "extra_scale"
         const val EXTRA_OPACITY = "extra_opacity"
         const val EXTRA_SHIELD_ORB_MODE = "extra_shield_orb_mode"
+        const val EXTRA_SHIELD_ORB_GESTURE = "extra_shield_orb_gesture"
         const val EXTRA_SHIELD_ORB_SIZE_DP = "extra_shield_orb_size_dp"
         const val EXTRA_SHIELD_ORB_IDLE_OPACITY = "extra_shield_orb_idle_opacity"
         const val EXTRA_SHIELD_ORB_AUTO_TUCK = "extra_shield_orb_auto_tuck"
+        const val EXTRA_SHIELD_ORB_MOVE_ASIDE_FULLSCREEN = "extra_shield_orb_move_aside_fullscreen"
+        const val EXTRA_SHIELD_ORB_HIDE_ON_LANDSCAPE = "extra_shield_orb_hide_on_landscape"
+        const val EXTRA_SHIELD_ORB_HIDDEN_APPS = "extra_shield_orb_hidden_apps"
         const val EXTRA_SHIELD_ORB_ACCENT = "extra_shield_orb_accent"
         const val EXTRA_SHIELD_ORB_SLOTS_JSON = "extra_shield_orb_slots_json"
         const val EXTRA_LOCK_HUD_POSITION = "extra_lock_hud_position"
@@ -3138,16 +3193,16 @@ class FloatingFpsService : Service() {
         const val EXTRA_CUSTOM_PRIVATE_DNS = "extra_custom_private_dns"
         const val EXTRA_CALL_BLOCK_TARGET = "extra_call_block_target"
 
-        private val COLOR_OVERLAY_BG_TOP = Color.parseColor("#E3131E3E")
-        private val COLOR_OVERLAY_BG_BOTTOM = Color.parseColor("#D9080E22")
-        private val COLOR_EMERALD = Color.parseColor("#2CE5C6")
-        private val COLOR_AMBER = Color.parseColor("#F59E0B")
+        private val COLOR_OVERLAY_BG_TOP = Color.parseColor("#C918181B")
+        private val COLOR_OVERLAY_BG_BOTTOM = Color.parseColor("#D609090B")
+        private val COLOR_EMERALD = Color.parseColor("#34D399")
+        private val COLOR_AMBER = Color.parseColor("#FBBF24")
         private val COLOR_TEMP_GOLD = Color.parseColor("#FBBF24")
-        private val COLOR_FRAME_CYAN = Color.parseColor("#2CE5C6")
-        private val COLOR_TEXT_MUTED = Color.parseColor("#94A3B8")
-        private val COLOR_RED = Color.parseColor("#EF4444")
-        private val COLOR_CORAL_RED = Color.parseColor("#FF5C5C")
-        private val COLOR_BORDER_NORMAL = Color.parseColor("#42FFFFFF")
+        private val COLOR_FRAME_CYAN = Color.parseColor("#F5F5F7")
+        private val COLOR_TEXT_MUTED = Color.parseColor("#A1A1AA")
+        private val COLOR_RED = Color.parseColor("#F87171")
+        private val COLOR_CORAL_RED = Color.parseColor("#F87171")
+        private val COLOR_BORDER_NORMAL = Color.parseColor("#3DFFFFFF")
 
         val isServiceRunning = AtomicBoolean(false)
 
@@ -3286,9 +3341,16 @@ class FloatingFpsService : Service() {
                 putExtra(EXTRA_SCALE, state.fpsOverlayScale)
                 putExtra(EXTRA_OPACITY, state.fpsOverlayOpacity)
                 putExtra(EXTRA_SHIELD_ORB_MODE, state.shieldOrbMode.id)
+                putExtra(EXTRA_SHIELD_ORB_GESTURE, state.shieldOrbGesture.id)
                 putExtra(EXTRA_SHIELD_ORB_SIZE_DP, state.shieldOrbSizeDp)
                 putExtra(EXTRA_SHIELD_ORB_IDLE_OPACITY, state.shieldOrbIdleOpacity)
                 putExtra(EXTRA_SHIELD_ORB_AUTO_TUCK, state.shieldOrbAutoTuck)
+                putExtra(EXTRA_SHIELD_ORB_MOVE_ASIDE_FULLSCREEN, state.shieldOrbMoveAsideFullscreen)
+                putExtra(EXTRA_SHIELD_ORB_HIDE_ON_LANDSCAPE, state.shieldOrbHideOnLandscape)
+                putStringArrayListExtra(
+                    EXTRA_SHIELD_ORB_HIDDEN_APPS,
+                    ArrayList(state.shieldOrbHiddenApps),
+                )
                 putExtra(EXTRA_SHIELD_ORB_ACCENT, state.shieldOrbAccent.id)
                 putExtra(
                     EXTRA_SHIELD_ORB_SLOTS_JSON,

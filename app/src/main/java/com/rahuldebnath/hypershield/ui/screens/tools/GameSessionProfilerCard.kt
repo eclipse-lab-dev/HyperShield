@@ -63,7 +63,7 @@ import java.util.Locale
 import kotlin.math.max
 
 private val TempGold = Color(0xFFFBBF24)
-private val GraphTroughBg = Color(0xCC070C1E)
+private val GraphTroughBg = Color(0xCC070709)
 
 @Composable
 fun GameSessionProfilerCard(

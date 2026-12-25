@@ -1,6 +1,6 @@
 {
-  "latestVersion": "2.0.8",
-  "latestVersionCode": 33,
-  "releaseNotes": "HyperShield v2.0.8: Introducing Shield Orb — a draggable Liquid Glass floating orb with 120fps scale-morph animations, customizable 5-slot Quick Arc, and instant Quick | HUD mode switching",
-  "downloadUrl": "https://github.com/eclipse-lab-dev/HyperShield/releases/latest/download/HyperShield-v2.0.8.apk"
+  "latestVersion": "2.0.9",
+  "latestVersionCode": 34,
+  "releaseNotes": "HyperShield v2.0.9: AMOLED Ghost translucent glass theme, Shield Orb swipe gesture with haptics, edge crescent auto-tuck, fullscreen & landscape controls, per-app auto-hide, and 13 shortcuts",
+  "downloadUrl": "https://github.com/eclipse-lab-dev/HyperShield/releases/latest/download/HyperShield-v2.0.9.apk"
 }

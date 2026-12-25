@@ -261,6 +261,10 @@ class HudSidebarController(
         updateHeaderModeToggleUi()
     }
 
+    fun setFullscreenMode(isFullscreen: Boolean) {
+        shieldOrbController?.setFullscreenMode(isFullscreen)
+    }
+
     fun setVisible(visible: Boolean) {
         isOrbVisibleTarget = visible
         if (visible) {
@@ -3423,22 +3427,22 @@ class HudSidebarController(
         private val MORPH_OPEN_INTERPOLATOR = PathInterpolator(0.22f, 1.08f, 0.36f, 1f)
         private val MORPH_CLOSE_INTERPOLATOR = PathInterpolator(0.4f, 0f, 1f, 1f)
 
-        private val COLOR_PANEL_BG = Color.parseColor("#EC0B1228")
-        private val COLOR_PANEL_BORDER = Color.parseColor("#30FFFFFF")
-        private val COLOR_CARD_BG = Color.parseColor("#8C141F3F")
-        private val COLOR_INNER_BG = Color.parseColor("#990D1631")
-        private val COLOR_BORDER = Color.parseColor("#29FFFFFF")
-        private val COLOR_CYAN = Color.parseColor("#2CE5C6")
-        private val COLOR_BLUE_ACCENT = Color.parseColor("#4B7BFF")
-        private val COLOR_CYAN_BORDER = Color.parseColor("#38FFFFFF")
-        private val COLOR_HANDLE_CYAN = Color.parseColor("#CC2CE5C6")
-        private val COLOR_EMERALD = Color.parseColor("#2CE5C6")
-        private val COLOR_AMBER = Color.parseColor("#F59E0B")
+        private val COLOR_PANEL_BG = Color.parseColor("#D40E0E11")
+        private val COLOR_PANEL_BORDER = Color.parseColor("#2BFFFFFF")
+        private val COLOR_CARD_BG = Color.parseColor("#8A1A1A1E")
+        private val COLOR_INNER_BG = Color.parseColor("#94161619")
+        private val COLOR_BORDER = Color.parseColor("#26FFFFFF")
+        private val COLOR_CYAN = Color.parseColor("#F5F5F7")
+        private val COLOR_BLUE_ACCENT = Color.parseColor("#60A5FA")
+        private val COLOR_CYAN_BORDER = Color.parseColor("#3BFFFFFF")
+        private val COLOR_HANDLE_CYAN = Color.parseColor("#CCF5F5F7")
+        private val COLOR_EMERALD = Color.parseColor("#34D399")
+        private val COLOR_AMBER = Color.parseColor("#FBBF24")
         private val COLOR_GOLD = Color.parseColor("#FBBF24")
-        private val COLOR_RED = Color.parseColor("#EF4444")
-        private val COLOR_CORAL_RED = Color.parseColor("#FF5C5C")
-        private val COLOR_DARK_ON_ACCENT = Color.parseColor("#041620")
-        private val COLOR_TEXT_PRIMARY = Color.parseColor("#F8FAFC")
-        private val COLOR_TEXT_SECONDARY = Color.parseColor("#94A3B8")
+        private val COLOR_RED = Color.parseColor("#F87171")
+        private val COLOR_CORAL_RED = Color.parseColor("#F87171")
+        private val COLOR_DARK_ON_ACCENT = Color.parseColor("#09090B")
+        private val COLOR_TEXT_PRIMARY = Color.parseColor("#F5F5F7")
+        private val COLOR_TEXT_SECONDARY = Color.parseColor("#A1A1AA")
     }
 }
