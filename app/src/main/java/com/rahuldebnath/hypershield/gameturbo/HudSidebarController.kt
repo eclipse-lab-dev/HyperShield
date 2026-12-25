@@ -43,6 +43,7 @@ import com.rahuldebnath.hypershield.data.CallBlockTarget
 import com.rahuldebnath.hypershield.data.CrosshairStyle
 import com.rahuldebnath.hypershield.data.FpsOverlayPreset
 import com.rahuldebnath.hypershield.data.HyperShieldSettingsState
+import com.rahuldebnath.hypershield.data.ShieldOrbMode
 import com.rahuldebnath.hypershield.hardware.AnimationSpeedOption
 import com.rahuldebnath.hypershield.hardware.CallBlockerHelper
 import com.rahuldebnath.hypershield.hardware.DevMultiWindowTweak
@@ -130,9 +131,10 @@ interface HudControlCallbacks {
 }
 
 /**
- * Manages the Left-Edge Glowing Cyan Handle overlay (with a generous 24dp touch hitbox)
- * and the tap-to-open Dark Obsidian 4-Tab "HyperShield HUD" floating game sidebar
- * (Quick | Size | Alerts | Aim) with outside-tap dismiss and DataStore sync.
+ * Manages the unified draggable Liquid Glass **Shield Orb** (delegated to [ShieldOrbController])
+ * and the morphing Dark Obsidian 4-Tab "HyperShield HUD" floating panel (Quick | Size | Alerts | Aim)
+ * with zero-blur 120fps GPU scale-morphing, built-in Quick | HUD switcher, outside-tap dismiss,
+ * and DataStore sync.
  */
 class HudSidebarController(
     private val context: Context,
@@ -141,6 +143,7 @@ class HudSidebarController(
     private val controlStateProvider: () -> HudControlState = { HudControlState() },
     private val callbacks: HudControlCallbacks? = null,
     private val onPanelOpenChanged: (Boolean) -> Unit = {},
+    private val onChangeShieldOrbMode: (ShieldOrbMode) -> Unit = {},
 ) {
     private enum class SidebarTab {
         QUICK,
@@ -149,15 +152,9 @@ class HudSidebarController(
         AIM,
     }
 
-    private var handleContainerView: FrameLayout? = null
-    private var handleBarView: View? = null
-    private var handleBarDrawable: GradientDrawable? = null
-    private var handleParams: WindowManager.LayoutParams? = null
-    private var isHandleAdded: Boolean = false
-
-    private var handleWidthDp: Int = HyperShieldSettingsState.DEFAULT_EDGE_HANDLE_WIDTH_DP
-    private var handleHeightDp: Int = HyperShieldSettingsState.DEFAULT_EDGE_HANDLE_HEIGHT_DP
-    private var handleOpacity: Float = HyperShieldSettingsState.DEFAULT_EDGE_HANDLE_OPACITY
+    private var shieldOrbController: ShieldOrbController? = null
+    private var isOrbVisibleTarget: Boolean = false
+    private var activeOrbMode: ShieldOrbMode = ShieldOrbMode.QUICK
 
     private var panelView: FrameLayout? = null
     private var panelBackgroundDrawable: GradientDrawable? = null
@@ -175,6 +172,8 @@ class HudSidebarController(
     private var tabBarHost: FrameLayout? = null
     private var tabIndicatorAnimator: ValueAnimator? = null
     private var headerTitleView: TextView? = null
+    private var headerModeQuickBtn: TextView? = null
+    private var headerModeHudBtn: TextView? = null
     private var inlineStatusCapsuleView: TextView? = null
     private val hideInlineStatusRunnable = Runnable { retractInlineStatusCapsule() }
     private val deferredRefreshRunnable = Runnable {
@@ -183,7 +182,7 @@ class HudSidebarController(
         }
     }
     private val preInflatePanelRunnable = Runnable {
-        if (isHandleAdded && !isPanelAdded) {
+        if (isOrbVisibleTarget && !isPanelAdded) {
             ensurePanelAttached()
         }
     }
@@ -256,68 +255,111 @@ class HudSidebarController(
     val isPanelOpen: Boolean
         get() = isPanelOpenState
 
-    fun updateHandleAppearance(widthDp: Int, heightDp: Int, opacity: Float) {
-        handleWidthDp = widthDp.coerceIn(
-            HyperShieldSettingsState.MIN_EDGE_HANDLE_WIDTH_DP,
-            HyperShieldSettingsState.MAX_EDGE_HANDLE_WIDTH_DP,
-        )
-        handleHeightDp = heightDp.coerceIn(
-            HyperShieldSettingsState.MIN_EDGE_HANDLE_HEIGHT_DP,
-            HyperShieldSettingsState.MAX_EDGE_HANDLE_HEIGHT_DP,
-        )
-        handleOpacity = opacity.coerceIn(
-            HyperShieldSettingsState.MIN_EDGE_HANDLE_OPACITY,
-            HyperShieldSettingsState.MAX_EDGE_HANDLE_OPACITY,
-        )
-
-        val container = handleContainerView ?: return
-        val bar = handleBarView ?: return
-        val lp = handleParams ?: return
-        if (!isHandleAdded) return
-
-        val barWidthPx = dpToPx(handleWidthDp.toFloat())
-        val barHeightPx = dpToPx(handleHeightDp.toFloat())
-        val radius = dpToPx((handleWidthDp * 0.75f).coerceIn(4f, 10f)).toFloat()
-
-        handleBarDrawable?.cornerRadii = floatArrayOf(
-            0f, 0f,
-            radius, radius,
-            radius, radius,
-            0f, 0f,
-        )
-        bar.alpha = handleOpacity
-        bar.layoutParams = FrameLayout.LayoutParams(
-            barWidthPx,
-            barHeightPx,
-            Gravity.START or Gravity.CENTER_VERTICAL,
-        )
-
-        lp.width = maxOf(dpToPx(TOUCH_HITBOX_WIDTH_DP), barWidthPx)
-        lp.height = maxOf(dpToPx(MIN_TOUCH_HITBOX_HEIGHT_DP), barHeightPx + dpToPx(8f))
-        lp.x = 0
-        try {
-            windowManager.updateViewLayout(container, lp)
-        } catch (_: Exception) {
-            // Ignore if detached
-        }
+    fun updateOrbConfig(config: ShieldOrbConfig) {
+        activeOrbMode = config.mode
+        ensureOrbController().updateConfig(config)
+        updateHeaderModeToggleUi()
     }
 
     fun setVisible(visible: Boolean) {
+        isOrbVisibleTarget = visible
         if (visible) {
-            ensureHandleAttached()
-            handleContainerView?.let { view ->
-                if (view.visibility != View.VISIBLE) {
-                    view.visibility = View.VISIBLE
-                }
-            }
+            ensureOrbController().setVisible(true)
+            mainHandler.removeCallbacks(preInflatePanelRunnable)
+            mainHandler.post(preInflatePanelRunnable)
         } else {
-            handleContainerView?.let { view ->
-                if (view.visibility != View.GONE) {
-                    view.visibility = View.GONE
-                }
-            }
+            mainHandler.removeCallbacks(preInflatePanelRunnable)
+            shieldOrbController?.setVisible(false)
             closePanel()
         }
+    }
+
+    private fun ensureOrbController(): ShieldOrbController {
+        shieldOrbController?.let { return it }
+        val controller = ShieldOrbController(
+            context = context,
+            windowManager = windowManager,
+            callbacks = object : ShieldOrbHostCallbacks {
+                override fun onOrbPrimaryTap() {
+                    if (activeOrbMode == ShieldOrbMode.QUICK) {
+                        if (isPanelOpenState) {
+                            closePanel()
+                        }
+                        shieldOrbController?.toggleQuickArc()
+                    } else {
+                        shieldOrbController?.closeQuickArc()
+                        togglePanel()
+                    }
+                }
+
+                override fun onSwitchToHudMode() {
+                    activeOrbMode = ShieldOrbMode.HUD
+                    onChangeShieldOrbMode(ShieldOrbMode.HUD)
+                    updateHeaderModeToggleUi()
+                    openPanel()
+                }
+
+                override fun onToggleFpsPill() {
+                    val currentlyVisible = controlStateProvider().isFpsPillVisible
+                    callbacks?.onToggleFpsPillMidGame(!currentlyVisible)
+                }
+
+                override fun onCycleCallBlockTarget() {
+                    callbacks?.onCycleCallBlockTarget()
+                }
+
+                override fun onCyclePrivateDns() {
+                    val current = DeveloperTweaksHelper.getCurrentPrivateDnsPreset(context)
+                    val hasCustom = DeveloperTweaksHelper.sanitizePrivateDnsHostname(
+                        controlStateProvider().customPrivateDns,
+                    ) != null
+                    val order = buildList {
+                        add(PrivateDnsPreset.AUTO)
+                        add(PrivateDnsPreset.ADGUARD)
+                        add(PrivateDnsPreset.CLOUDFLARE)
+                        if (hasCustom) add(PrivateDnsPreset.CUSTOM)
+                    }
+                    val idx = order.indexOf(current)
+                    val next = order[(idx + 1) % order.size]
+                    handlePrivateDnsClick(next)
+                }
+
+                override fun onCycleRefreshRate() {
+                    val current = DeveloperTweaksHelper.getCurrentRefreshRateLock(context)
+                    val order = RefreshRateLockOption.entries
+                    val next = order[(order.indexOf(current) + 1) % order.size]
+                    handleRefreshRateLockClick(next)
+                }
+
+                override fun onCycleAnimSpeed() {
+                    val current = DeveloperTweaksHelper.getCurrentAnimationSpeed(context)
+                    val order = listOf(
+                        AnimationSpeedOption.NORMAL,
+                        AnimationSpeedOption.FAST,
+                        AnimationSpeedOption.OFF,
+                    )
+                    val idx = order.indexOf(current)
+                    val next = if (idx >= 0) order[(idx + 1) % order.size] else AnimationSpeedOption.FAST
+                    handleAnimationSpeedClick(next)
+                }
+
+                override fun onTrimRam() {
+                    trimBackgroundRam()
+                }
+
+                override fun onToggleDnd() {
+                    handleDndToggle()
+                }
+
+                override fun isFpsPillVisible(): Boolean = controlStateProvider().isFpsPillVisible
+
+                override fun currentCallBlockTarget(): CallBlockTarget = controlStateProvider().callBlockTarget
+
+                override fun isAnyModePanelOpen(): Boolean = isPanelOpenState
+            },
+        )
+        shieldOrbController = controller
+        return controller
     }
 
     fun updateLiveMetrics(telemetry: HudLiveTelemetry) {
@@ -458,7 +500,10 @@ class HudSidebarController(
     }
 
     fun syncControlState(state: HudControlState = controlStateProvider()) {
+        shieldOrbController?.refreshQuickArcState()
         if (!isPanelAdded) return
+
+        updateHeaderModeToggleUi()
 
         // Quick tab toggles
         fpsPillToggleButton?.let { btn ->
@@ -665,34 +710,14 @@ class HudSidebarController(
     }
 
     fun onConfigurationChanged() {
-        val handle = handleContainerView
-        val lp = handleParams
-        if (isHandleAdded && handle != null && lp != null) {
-            val screenHeight = getDisplayHeightPx()
-            val maxOffsetY = ((screenHeight / 2) - dpToPx(48f)).coerceAtLeast(0)
-            lp.gravity = Gravity.START or Gravity.CENTER_VERTICAL
-            lp.x = 0
-            lp.y = lp.y.coerceIn(-maxOffsetY, maxOffsetY)
-            try {
-                windowManager.updateViewLayout(handle, lp)
-            } catch (_: Exception) {
-                // Ignore if detached during rotation
-            }
-        }
+        shieldOrbController?.onConfigurationChanged()
 
         val panel = panelView
         val pLp = panelParams
         if (isPanelAdded && panel != null && pLp != null) {
             bodyScrollView?.maxHeightPx = computeMaxBodyHeightPx()
             bodyScrollView?.requestLayout()
-            pLp.gravity = Gravity.START or Gravity.CENTER_VERTICAL
-            pLp.x = dpToPx(12f)
-            pLp.y = 0
-            try {
-                windowManager.updateViewLayout(panel, pLp)
-            } catch (_: Exception) {
-                // Ignore if detached during rotation
-            }
+            positionPanelWindowForAnchor(panel, pLp)
         }
     }
 
@@ -706,150 +731,15 @@ class HudSidebarController(
         } catch (_: Exception) {
             // Ignore executor shutdown error
         }
-        if (isHandleAdded) {
-            handleContainerView?.let { view ->
-                try {
-                    windowManager.removeView(view)
-                } catch (_: Exception) {
-                    // Already detached
-                }
-            }
-            isHandleAdded = false
-        }
-        handleContainerView = null
-        handleBarView = null
-        handleBarDrawable = null
-        handleParams = null
-    }
-
-    private fun ensureHandleAttached() {
-        if (isHandleAdded && handleContainerView != null) return
-        if (!Settings.canDrawOverlays(context)) return
-
-        val barWidthPx = dpToPx(handleWidthDp.toFloat())
-        val barHeightPx = dpToPx(handleHeightDp.toFloat())
-        val radius = dpToPx((handleWidthDp * 0.75f).coerceIn(4f, 10f)).toFloat()
-
-        val handleDrawable = GradientDrawable().apply {
-            shape = GradientDrawable.RECTANGLE
-            setColor(COLOR_HANDLE_CYAN)
-            cornerRadii = floatArrayOf(
-                0f, 0f,
-                radius, radius,
-                radius, radius,
-                0f, 0f,
-            )
-            setStroke(dpToPx(0.8f), Color.parseColor("#66FFFFFF"))
-        }
-        handleBarDrawable = handleDrawable
-
-        val bar = View(context).apply {
-            background = handleDrawable
-            alpha = handleOpacity
-            layoutParams = FrameLayout.LayoutParams(
-                barWidthPx,
-                barHeightPx,
-                Gravity.START or Gravity.CENTER_VERTICAL,
-            )
-        }
-
-        // Generous 24dp wide transparent touch hitbox wrapping the visible cyan bar
-        val container = FrameLayout(context).apply {
-            setBackgroundColor(Color.TRANSPARENT)
-            isClickable = true
-            contentDescription = "Open HyperShield HUD"
-            addView(bar)
-        }
-
-        val params = WindowManager.LayoutParams(
-            maxOf(dpToPx(TOUCH_HITBOX_WIDTH_DP), barWidthPx),
-            maxOf(dpToPx(MIN_TOUCH_HITBOX_HEIGHT_DP), barHeightPx + dpToPx(8f)),
-            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
-                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
-                WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
-            PixelFormat.TRANSLUCENT,
-        ).apply {
-            gravity = Gravity.START or Gravity.CENTER_VERTICAL
-            x = 0
-            y = 0
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-                layoutInDisplayCutoutMode =
-                    WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
-            }
-        }
-
-        val touchSlopPx = dpToPx(8f)
-        container.setOnTouchListener(object : View.OnTouchListener {
-            private var startY = 0
-            private var startTouchY = 0f
-            private var moved = false
-
-            override fun onTouch(v: View, event: MotionEvent): Boolean {
-                val lp = handleParams ?: return false
-                return when (event.action) {
-                    MotionEvent.ACTION_DOWN -> {
-                        startY = lp.y
-                        startTouchY = event.rawY
-                        moved = false
-                        bar.alpha = maxOf(handleOpacity, 0.90f)
-                        true
-                    }
-                    MotionEvent.ACTION_MOVE -> {
-                        val deltaY = event.rawY - startTouchY
-                        if (abs(deltaY) > touchSlopPx) {
-                            moved = true
-                        }
-                        if (moved && isHandleAdded) {
-                            val maxOffsetY = ((getDisplayHeightPx() / 2) - dpToPx(48f)).coerceAtLeast(0)
-                            lp.x = 0
-                            lp.y = (startY + deltaY.roundToInt()).coerceIn(-maxOffsetY, maxOffsetY)
-                            try {
-                                windowManager.updateViewLayout(container, lp)
-                            } catch (_: Exception) {
-                                // Ignore if detached
-                            }
-                        }
-                        true
-                    }
-                    MotionEvent.ACTION_UP -> {
-                        bar.alpha = handleOpacity
-                        if (!moved) {
-                            v.performClick()
-                            togglePanel()
-                        }
-                        true
-                    }
-                    MotionEvent.ACTION_CANCEL -> {
-                        bar.alpha = handleOpacity
-                        true
-                    }
-                    else -> false
-                }
-            }
-        })
-
-        handleContainerView = container
-        handleBarView = bar
-        handleParams = params
-        try {
-            windowManager.addView(container, params)
-            isHandleAdded = true
-            mainHandler.removeCallbacks(preInflatePanelRunnable)
-            mainHandler.post(preInflatePanelRunnable)
-        } catch (_: Exception) {
-            isHandleAdded = false
-            handleContainerView = null
-            handleBarView = null
-            handleBarDrawable = null
-        }
+        shieldOrbController?.destroy()
+        shieldOrbController = null
     }
 
     private fun togglePanel() {
         if (isPanelOpenState) {
             closePanel()
         } else {
-            // Avoid reopening right after an outside-touch closed the panel on the handle tap
+            // Avoid reopening right after an outside-touch closed the panel on the orb tap
             if (SystemClock.elapsedRealtime() - lastPanelClosedElapsedMs < 200L) return
             openPanel()
         }
@@ -866,15 +756,15 @@ class HudSidebarController(
             WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
 
         val params = WindowManager.LayoutParams(
-            dpToPx(296f),
+            dpToPx(PANEL_WIDTH_DP),
             WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
             windowFlags,
             PixelFormat.TRANSLUCENT,
         ).apply {
-            gravity = Gravity.START or Gravity.CENTER_VERTICAL
+            gravity = Gravity.START or Gravity.TOP
             x = dpToPx(12f)
-            y = 0
+            y = dpToPx(64f)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
                 layoutInDisplayCutoutMode =
                     WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
@@ -883,7 +773,8 @@ class HudSidebarController(
 
         panel.visibility = View.GONE
         panel.alpha = 0f
-        panel.translationX = 0f
+        panel.scaleX = MORPH_START_SCALE
+        panel.scaleY = MORPH_START_SCALE
         panelView = panel
         panelParams = params
 
@@ -899,10 +790,46 @@ class HudSidebarController(
         }
     }
 
+    private fun positionPanelWindowForAnchor(
+        panel: FrameLayout,
+        lp: WindowManager.LayoutParams,
+    ): Pair<Float, Float> {
+        val anchor = ensureOrbController().currentAnchor
+        val screenW = getDisplayWidthPx()
+        val screenH = getDisplayHeightPx()
+        val panelW = dpToPx(PANEL_WIDTH_DP)
+        val estimatedPanelH = panel.height.takeIf { it > 0 } ?: minOf(dpToPx(440f), (screenH * 0.72f).roundToInt())
+        val safeTop = dpToPx(24f)
+        val safeBottom = dpToPx(24f)
+        val maxTop = (screenH - estimatedPanelH - safeBottom).coerceAtLeast(safeTop)
+        val targetTop = (anchor.centerYOnScreenPx - (estimatedPanelH / 2)).coerceIn(safeTop, maxTop)
+        val targetX = if (anchor.isDockedLeft) {
+            (anchor.edgeMarginPx + anchor.orbSizePx + dpToPx(8f)).coerceAtMost((screenW - panelW).coerceAtLeast(0))
+        } else {
+            (screenW - anchor.edgeMarginPx - anchor.orbSizePx - dpToPx(8f) - panelW).coerceAtLeast(0)
+        }
+
+        lp.gravity = Gravity.START or Gravity.TOP
+        lp.width = panelW
+        lp.x = targetX
+        lp.y = targetTop
+        try {
+            windowManager.updateViewLayout(panel, lp)
+        } catch (_: Exception) {
+            // Safely ignore if detached
+        }
+
+        val pivotX = if (anchor.isDockedLeft) 0f else panelW.toFloat()
+        val pivotY = (anchor.centerYOnScreenPx - targetTop).coerceIn(0, estimatedPanelH).toFloat()
+        return pivotX to pivotY
+    }
+
     private fun openPanel() {
         if (isPanelOpenState) return
         val panel = ensurePanelAttached() ?: return
+        val lp = panelParams ?: return
 
+        ensureOrbController().notifyHostPanelOpened()
         mainHandler.removeCallbacks(deferredRefreshRunnable)
         val gen = ++panelAnimGeneration
         isPanelOpenState = true
@@ -912,18 +839,22 @@ class HudSidebarController(
         syncControlState()
         updateLiveMetrics(latestTelemetry)
 
-        val slideWidthPx = (panel.width.takeIf { it > 0 } ?: dpToPx(296f)).toFloat() + dpToPx(12f).toFloat()
+        val (pivotX, pivotY) = positionPanelWindowForAnchor(panel, lp)
         panel.animate().cancel()
+        panel.pivotX = pivotX
+        panel.pivotY = pivotY
         panel.visibility = View.VISIBLE
         panel.alpha = 0f
-        panel.translationX = -slideWidthPx
+        panel.scaleX = MORPH_START_SCALE
+        panel.scaleY = MORPH_START_SCALE
         panel.setLayerType(View.LAYER_TYPE_HARDWARE, null)
 
         panel.animate()
-            .translationX(0f)
+            .scaleX(1.0f)
+            .scaleY(1.0f)
             .alpha(1f)
-            .setDuration(PANEL_ANIM_DURATION_MS)
-            .setInterpolator(SLIDE_INTERPOLATOR)
+            .setDuration(MORPH_OPEN_DURATION_MS)
+            .setInterpolator(MORPH_OPEN_INTERPOLATOR)
             .setListener(object : AnimatorListenerAdapter() {
                 override fun onAnimationEnd(animation: Animator) {
                     if (gen == panelAnimGeneration) {
@@ -947,16 +878,20 @@ class HudSidebarController(
 
         onPanelOpenChanged(true)
 
-        // Defer all live system/telemetry queries until after the 190ms slide-in completes
+        // Defer all live system/telemetry queries until after the 230ms scale-morph completes
         mainHandler.postDelayed(deferredRefreshRunnable, DEFERRED_REFRESH_DELAY_MS)
     }
 
-    fun closePanel() {
-        if (!isPanelOpenState && !isPanelClosing) return
+    fun closePanel(onFinished: (() -> Unit)? = null) {
+        if (!isPanelOpenState && !isPanelClosing) {
+            onFinished?.invoke()
+            return
+        }
         val panel = panelView
         if (panel == null || !isPanelAdded) {
             isPanelOpenState = false
             isPanelClosing = false
+            onFinished?.invoke()
             return
         }
         mainHandler.removeCallbacks(deferredRefreshRunnable)
@@ -967,22 +902,30 @@ class HudSidebarController(
         isPanelClosing = true
         lastPanelClosedElapsedMs = SystemClock.elapsedRealtime()
 
-        val slideWidthPx = (panel.width.takeIf { it > 0 } ?: dpToPx(296f)).toFloat() + dpToPx(12f).toFloat()
+        val anchor = ensureOrbController().currentAnchor
+        val panelW = panel.width.takeIf { it > 0 } ?: dpToPx(PANEL_WIDTH_DP)
+        val lpY = panelParams?.y ?: 0
+        val panelH = panel.height.takeIf { it > 0 } ?: dpToPx(420f)
+        panel.pivotX = if (anchor.isDockedLeft) 0f else panelW.toFloat()
+        panel.pivotY = (anchor.centerYOnScreenPx - lpY).coerceIn(0, panelH).toFloat()
+
         panel.animate().cancel()
         panel.setLayerType(View.LAYER_TYPE_HARDWARE, null)
         panel.animate()
-            .translationX(-slideWidthPx)
+            .scaleX(MORPH_START_SCALE)
+            .scaleY(MORPH_START_SCALE)
             .alpha(0f)
-            .setDuration(PANEL_ANIM_DURATION_MS)
-            .setInterpolator(SLIDE_INTERPOLATOR)
+            .setDuration(MORPH_CLOSE_DURATION_MS)
+            .setInterpolator(MORPH_CLOSE_INTERPOLATOR)
             .setListener(object : AnimatorListenerAdapter() {
                 override fun onAnimationEnd(animation: Animator) {
                     if (gen == panelAnimGeneration) {
                         panel.setLayerType(View.LAYER_TYPE_NONE, null)
                         panel.visibility = View.GONE
-                        panel.translationX = 0f
                         isPanelClosing = false
                         onPanelOpenChanged(false)
+                        shieldOrbController?.notifyHostPanelClosed()
+                        onFinished?.invoke()
                     }
                 }
 
@@ -1025,6 +968,8 @@ class HudSidebarController(
         tabBarHost = null
         tabIndicatorView = null
         headerTitleView = null
+        headerModeQuickBtn = null
+        headerModeHudBtn = null
         inlineStatusCapsuleView = null
         tabButtons.clear()
         tabContainers.clear()
@@ -1131,7 +1076,7 @@ class HudSidebarController(
             )
         }
 
-        // 1. Header Row: "HyperShield HUD" + Inline Morphing Status Capsule + Close (✕)
+        // 1. Header Row: "HyperShield HUD" + Inline Status Capsule + [ Quick | HUD ] Switch + Close (✕)
         val headerRow = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -1141,9 +1086,9 @@ class HudSidebarController(
             )
         }
         val titleView = TextView(context).apply {
-            text = "HyperShield HUD"
+            text = "HyperShield"
             setTextColor(COLOR_TEXT_PRIMARY)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
             setTypeface(Typeface.SANS_SERIF, Typeface.BOLD)
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.END
@@ -1158,11 +1103,11 @@ class HudSidebarController(
             scaleY = 0.86f
             gravity = Gravity.CENTER
             setTextColor(COLOR_CYAN)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f)
             setTypeface(Typeface.SANS_SERIF, Typeface.BOLD)
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.END
-            setPadding(dpToPx(9f), dpToPx(4f), dpToPx(9f), dpToPx(4f))
+            setPadding(dpToPx(8f), dpToPx(3f), dpToPx(8f), dpToPx(3f))
             background = roundedChipDrawable(Color.parseColor("#2B2CE5C6"), COLOR_CYAN, 14f)
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT,
@@ -1173,17 +1118,65 @@ class HudSidebarController(
         }
         inlineStatusCapsuleView = statusCapsule
 
+        // Segmented Quick | HUD mode switcher right in the header bar
+        val modeSwitcher = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            val pad = dpToPx(2f)
+            setPadding(pad, pad, pad, pad)
+            background = roundedChipDrawable(COLOR_INNER_BG, COLOR_BORDER, 14f)
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+            ).apply {
+                marginEnd = dpToPx(6f)
+            }
+        }
+        val quickModeBtn = TextView(context).apply {
+            text = "Quick"
+            gravity = Gravity.CENTER
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f)
+            setTypeface(Typeface.SANS_SERIF, Typeface.BOLD)
+            setPadding(dpToPx(8f), dpToPx(4f), dpToPx(8f), dpToPx(4f))
+            setOnClickListener {
+                animatePillTap(this)
+                activeOrbMode = ShieldOrbMode.QUICK
+                onChangeShieldOrbMode(ShieldOrbMode.QUICK)
+                updateHeaderModeToggleUi()
+                closePanel {
+                    ensureOrbController().openQuickArc()
+                }
+            }
+        }
+        val hudModeBtn = TextView(context).apply {
+            text = "HUD"
+            gravity = Gravity.CENTER
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f)
+            setTypeface(Typeface.SANS_SERIF, Typeface.BOLD)
+            setPadding(dpToPx(8f), dpToPx(4f), dpToPx(8f), dpToPx(4f))
+            setOnClickListener {
+                animatePillTap(this)
+                activeOrbMode = ShieldOrbMode.HUD
+                onChangeShieldOrbMode(ShieldOrbMode.HUD)
+                updateHeaderModeToggleUi()
+            }
+        }
+        headerModeQuickBtn = quickModeBtn
+        headerModeHudBtn = hudModeBtn
+        modeSwitcher.addView(quickModeBtn)
+        modeSwitcher.addView(hudModeBtn)
+        updateHeaderModeToggleUi()
+
         val closeButton = TextView(context).apply {
             text = "✕"
             gravity = Gravity.CENTER
             setTextColor(COLOR_TEXT_PRIMARY)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
             background = GradientDrawable().apply {
                 shape = GradientDrawable.OVAL
                 setColor(COLOR_INNER_BG)
                 setStroke(dpToPx(1f), COLOR_BORDER)
             }
-            val size = dpToPx(32f)
+            val size = dpToPx(30f)
             layoutParams = LinearLayout.LayoutParams(size, size)
             setOnClickListener {
                 animatePillTap(this)
@@ -1192,6 +1185,7 @@ class HudSidebarController(
         }
         headerRow.addView(titleView)
         headerRow.addView(statusCapsule)
+        headerRow.addView(modeSwitcher)
         headerRow.addView(closeButton)
         root.addView(headerRow)
 
@@ -3361,6 +3355,36 @@ class HudSidebarController(
         layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dpToPx(dp))
     }
 
+    private fun updateHeaderModeToggleUi() {
+        val quickBtn = headerModeQuickBtn ?: return
+        val hudBtn = headerModeHudBtn ?: return
+        val isQuick = activeOrbMode == ShieldOrbMode.QUICK
+        val accent = ensureOrbController().currentConfig.accent.colorInt
+        if (isQuick) {
+            quickBtn.setTextColor(COLOR_DARK_ON_ACCENT)
+            quickBtn.background = roundedChipDrawable(accent, accent, 12f)
+            hudBtn.setTextColor(COLOR_TEXT_SECONDARY)
+            hudBtn.background = null
+        } else {
+            hudBtn.setTextColor(COLOR_DARK_ON_ACCENT)
+            hudBtn.background = roundedChipDrawable(accent, accent, 12f)
+            quickBtn.setTextColor(COLOR_TEXT_SECONDARY)
+            quickBtn.background = null
+        }
+    }
+
+    private fun getDisplayWidthPx(): Int {
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            try {
+                windowManager.currentWindowMetrics.bounds.width()
+            } catch (_: Exception) {
+                context.resources.displayMetrics.widthPixels
+            }
+        } else {
+            context.resources.displayMetrics.widthPixels
+        }
+    }
+
     private fun getDisplayHeightPx(): Int {
         return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             try {
@@ -3389,13 +3413,15 @@ class HudSidebarController(
     private data class Tuple4<A, B, C, D>(val a: A, val b: B, val c: C, val d: D)
 
     companion object {
-        private const val TOUCH_HITBOX_WIDTH_DP = 24f
-        private const val MIN_TOUCH_HITBOX_HEIGHT_DP = 48f
+        private const val PANEL_WIDTH_DP = 296f
+        private const val MORPH_START_SCALE = 0.15f
+        private const val MORPH_OPEN_DURATION_MS = 230L
+        private const val MORPH_CLOSE_DURATION_MS = 180L
         private const val BRIGHTNESS_MIN_RAW = 10
         private const val BRIGHTNESS_MAX_RAW = 255
-        private const val PANEL_ANIM_DURATION_MS = 190L
         private const val DEFERRED_REFRESH_DELAY_MS = 220L
-        private val SLIDE_INTERPOLATOR = PathInterpolator(0.2f, 0.9f, 0.2f, 1f)
+        private val MORPH_OPEN_INTERPOLATOR = PathInterpolator(0.22f, 1.08f, 0.36f, 1f)
+        private val MORPH_CLOSE_INTERPOLATOR = PathInterpolator(0.4f, 0f, 1f, 1f)
 
         private val COLOR_PANEL_BG = Color.parseColor("#EC0B1228")
         private val COLOR_PANEL_BORDER = Color.parseColor("#30FFFFFF")

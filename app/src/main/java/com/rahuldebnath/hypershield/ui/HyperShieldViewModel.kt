@@ -15,6 +15,9 @@ import com.rahuldebnath.hypershield.data.CrosshairStyle
 import com.rahuldebnath.hypershield.data.FpsOverlayPreset
 import com.rahuldebnath.hypershield.data.HyperShieldPreferences
 import com.rahuldebnath.hypershield.data.HyperShieldSettingsState
+import com.rahuldebnath.hypershield.data.ShieldOrbAccent
+import com.rahuldebnath.hypershield.data.ShieldOrbMode
+import com.rahuldebnath.hypershield.data.ShieldOrbSlot
 import com.rahuldebnath.hypershield.gameturbo.FloatingFpsService
 import com.rahuldebnath.hypershield.hardware.AuditedAppEntry
 import com.rahuldebnath.hypershield.hardware.BatteryTelemetry
@@ -630,66 +633,90 @@ class HyperShieldViewModel(application: Application) : AndroidViewModel(applicat
         }
     }
 
-    fun previewEdgeHandleAppearance(
-        widthDp: Int,
-        heightDp: Int,
-        opacity: Float,
+    fun setShieldOrbMode(mode: ShieldOrbMode) {
+        viewModelScope.launch {
+            preferences.setShieldOrbMode(mode)
+            val updated = settings.value.copy(shieldOrbMode = mode)
+            if (updated.hasAnyOverlayEnabled) {
+                FloatingFpsService.syncWithSettings(appContext, updated)
+            }
+        }
+    }
+
+    fun previewShieldOrbAppearance(
+        sizeDp: Int,
+        idleOpacity: Float,
+        accent: ShieldOrbAccent,
     ) {
         val current = settings.value
         if (!current.hasAnyOverlayEnabled) return
         val preview = current.copy(
-            edgeHandleWidthDp = widthDp.coerceIn(
-                HyperShieldSettingsState.MIN_EDGE_HANDLE_WIDTH_DP,
-                HyperShieldSettingsState.MAX_EDGE_HANDLE_WIDTH_DP,
+            shieldOrbSizeDp = sizeDp.coerceIn(
+                HyperShieldSettingsState.MIN_SHIELD_ORB_SIZE_DP,
+                HyperShieldSettingsState.MAX_SHIELD_ORB_SIZE_DP,
             ),
-            edgeHandleHeightDp = heightDp.coerceIn(
-                HyperShieldSettingsState.MIN_EDGE_HANDLE_HEIGHT_DP,
-                HyperShieldSettingsState.MAX_EDGE_HANDLE_HEIGHT_DP,
+            shieldOrbIdleOpacity = idleOpacity.coerceIn(
+                HyperShieldSettingsState.MIN_SHIELD_ORB_IDLE_OPACITY,
+                HyperShieldSettingsState.MAX_SHIELD_ORB_IDLE_OPACITY,
             ),
-            edgeHandleOpacity = opacity.coerceIn(
-                HyperShieldSettingsState.MIN_EDGE_HANDLE_OPACITY,
-                HyperShieldSettingsState.MAX_EDGE_HANDLE_OPACITY,
-            ),
+            shieldOrbAccent = accent,
         )
         FloatingFpsService.syncWithSettings(appContext, preview)
     }
 
-    fun setEdgeHandleWidthDp(widthDp: Int) {
-        val clamped = widthDp.coerceIn(
-            HyperShieldSettingsState.MIN_EDGE_HANDLE_WIDTH_DP,
-            HyperShieldSettingsState.MAX_EDGE_HANDLE_WIDTH_DP,
+    fun setShieldOrbSizeDp(sizeDp: Int) {
+        val clamped = sizeDp.coerceIn(
+            HyperShieldSettingsState.MIN_SHIELD_ORB_SIZE_DP,
+            HyperShieldSettingsState.MAX_SHIELD_ORB_SIZE_DP,
         )
         viewModelScope.launch {
-            preferences.setEdgeHandleWidthDp(clamped)
-            val updated = settings.value.copy(edgeHandleWidthDp = clamped)
+            preferences.setShieldOrbSizeDp(clamped)
+            val updated = settings.value.copy(shieldOrbSizeDp = clamped)
             if (updated.hasAnyOverlayEnabled) {
                 FloatingFpsService.syncWithSettings(appContext, updated)
             }
         }
     }
 
-    fun setEdgeHandleHeightDp(heightDp: Int) {
-        val clamped = heightDp.coerceIn(
-            HyperShieldSettingsState.MIN_EDGE_HANDLE_HEIGHT_DP,
-            HyperShieldSettingsState.MAX_EDGE_HANDLE_HEIGHT_DP,
-        )
-        viewModelScope.launch {
-            preferences.setEdgeHandleHeightDp(clamped)
-            val updated = settings.value.copy(edgeHandleHeightDp = clamped)
-            if (updated.hasAnyOverlayEnabled) {
-                FloatingFpsService.syncWithSettings(appContext, updated)
-            }
-        }
-    }
-
-    fun setEdgeHandleOpacity(opacity: Float) {
+    fun setShieldOrbIdleOpacity(opacity: Float) {
         val clamped = opacity.coerceIn(
-            HyperShieldSettingsState.MIN_EDGE_HANDLE_OPACITY,
-            HyperShieldSettingsState.MAX_EDGE_HANDLE_OPACITY,
+            HyperShieldSettingsState.MIN_SHIELD_ORB_IDLE_OPACITY,
+            HyperShieldSettingsState.MAX_SHIELD_ORB_IDLE_OPACITY,
         )
         viewModelScope.launch {
-            preferences.setEdgeHandleOpacity(clamped)
-            val updated = settings.value.copy(edgeHandleOpacity = clamped)
+            preferences.setShieldOrbIdleOpacity(clamped)
+            val updated = settings.value.copy(shieldOrbIdleOpacity = clamped)
+            if (updated.hasAnyOverlayEnabled) {
+                FloatingFpsService.syncWithSettings(appContext, updated)
+            }
+        }
+    }
+
+    fun setShieldOrbAutoTuck(enabled: Boolean) {
+        viewModelScope.launch {
+            preferences.setShieldOrbAutoTuck(enabled)
+            val updated = settings.value.copy(shieldOrbAutoTuck = enabled)
+            if (updated.hasAnyOverlayEnabled) {
+                FloatingFpsService.syncWithSettings(appContext, updated)
+            }
+        }
+    }
+
+    fun setShieldOrbAccent(accent: ShieldOrbAccent) {
+        viewModelScope.launch {
+            preferences.setShieldOrbAccent(accent)
+            val updated = settings.value.copy(shieldOrbAccent = accent)
+            if (updated.hasAnyOverlayEnabled) {
+                FloatingFpsService.syncWithSettings(appContext, updated)
+            }
+        }
+    }
+
+    fun setShieldOrbSlots(slots: List<ShieldOrbSlot>) {
+        val normalized = HyperShieldPreferences.normalizeShieldOrbSlots(slots)
+        viewModelScope.launch {
+            preferences.setShieldOrbSlots(normalized)
+            val updated = settings.value.copy(shieldOrbSlots = normalized)
             if (updated.hasAnyOverlayEnabled) {
                 FloatingFpsService.syncWithSettings(appContext, updated)
             }

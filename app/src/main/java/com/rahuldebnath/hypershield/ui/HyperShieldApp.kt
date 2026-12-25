@@ -470,12 +470,15 @@ fun HyperShieldApp(
                                 onChangeHeightDp = { viewModel.setFpsOverlayHeightDp(it) },
                                 onChangeScale = { viewModel.setFpsOverlayScale(it) },
                                 onChangeOpacity = { viewModel.setFpsOverlayOpacity(it) },
-                                onPreviewEdgeHandleAppearance = { w, h, o ->
-                                    viewModel.previewEdgeHandleAppearance(w, h, o)
+                                onSelectShieldOrbMode = { viewModel.setShieldOrbMode(it) },
+                                onPreviewShieldOrbAppearance = { sizeDp, idleOpacity, accent ->
+                                    viewModel.previewShieldOrbAppearance(sizeDp, idleOpacity, accent)
                                 },
-                                onChangeEdgeHandleWidthDp = { viewModel.setEdgeHandleWidthDp(it) },
-                                onChangeEdgeHandleHeightDp = { viewModel.setEdgeHandleHeightDp(it) },
-                                onChangeEdgeHandleOpacity = { viewModel.setEdgeHandleOpacity(it) },
+                                onChangeShieldOrbSizeDp = { viewModel.setShieldOrbSizeDp(it) },
+                                onChangeShieldOrbIdleOpacity = { viewModel.setShieldOrbIdleOpacity(it) },
+                                onToggleShieldOrbAutoTuck = { viewModel.setShieldOrbAutoTuck(it) },
+                                onSelectShieldOrbAccent = { viewModel.setShieldOrbAccent(it) },
+                                onChangeShieldOrbSlots = { viewModel.setShieldOrbSlots(it) },
                                 onToggleLockHudPosition = { viewModel.setLockHudPosition(it) },
                                 onSelectTelemetryRefreshMs = { viewModel.setTelemetryRefreshIntervalMs(it) },
                                 onToggleThermalAlert = { viewModel.setThermalAlertEnabled(it) },

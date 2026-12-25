@@ -49,6 +49,9 @@ import com.rahuldebnath.hypershield.data.CallBlockTarget
 import com.rahuldebnath.hypershield.data.CrosshairStyle
 import com.rahuldebnath.hypershield.data.FpsOverlayPreset
 import com.rahuldebnath.hypershield.data.HyperShieldSettingsState
+import com.rahuldebnath.hypershield.data.ShieldOrbAccent
+import com.rahuldebnath.hypershield.data.ShieldOrbMode
+import com.rahuldebnath.hypershield.data.ShieldOrbSlot
 import com.rahuldebnath.hypershield.gameturbo.FloatingFpsService
 import com.rahuldebnath.hypershield.hardware.DeviceHardwareInfo
 import com.rahuldebnath.hypershield.hardware.InstalledAppEntry
@@ -84,10 +87,13 @@ fun FpsTurboStandaloneScreen(
     onChangeHeightDp: (Int) -> Unit,
     onChangeScale: (Float) -> Unit,
     onChangeOpacity: (Float) -> Unit,
-    onPreviewEdgeHandleAppearance: (widthDp: Int, heightDp: Int, opacity: Float) -> Unit,
-    onChangeEdgeHandleWidthDp: (Int) -> Unit,
-    onChangeEdgeHandleHeightDp: (Int) -> Unit,
-    onChangeEdgeHandleOpacity: (Float) -> Unit,
+    onSelectShieldOrbMode: (ShieldOrbMode) -> Unit,
+    onPreviewShieldOrbAppearance: (sizeDp: Int, idleOpacity: Float, accent: ShieldOrbAccent) -> Unit,
+    onChangeShieldOrbSizeDp: (Int) -> Unit,
+    onChangeShieldOrbIdleOpacity: (Float) -> Unit,
+    onToggleShieldOrbAutoTuck: (Boolean) -> Unit,
+    onSelectShieldOrbAccent: (ShieldOrbAccent) -> Unit,
+    onChangeShieldOrbSlots: (List<ShieldOrbSlot>) -> Unit,
     onToggleLockHudPosition: (Boolean) -> Unit,
     onSelectTelemetryRefreshMs: (Long) -> Unit,
     onToggleThermalAlert: (Boolean) -> Unit,
@@ -248,10 +254,13 @@ fun FpsTurboStandaloneScreen(
                 onChangeHeightDp = onChangeHeightDp,
                 onChangeScale = onChangeScale,
                 onChangeOpacity = onChangeOpacity,
-                onPreviewEdgeHandleAppearance = onPreviewEdgeHandleAppearance,
-                onChangeEdgeHandleWidthDp = onChangeEdgeHandleWidthDp,
-                onChangeEdgeHandleHeightDp = onChangeEdgeHandleHeightDp,
-                onChangeEdgeHandleOpacity = onChangeEdgeHandleOpacity,
+                onSelectShieldOrbMode = onSelectShieldOrbMode,
+                onPreviewShieldOrbAppearance = onPreviewShieldOrbAppearance,
+                onChangeShieldOrbSizeDp = onChangeShieldOrbSizeDp,
+                onChangeShieldOrbIdleOpacity = onChangeShieldOrbIdleOpacity,
+                onToggleShieldOrbAutoTuck = onToggleShieldOrbAutoTuck,
+                onSelectShieldOrbAccent = onSelectShieldOrbAccent,
+                onChangeShieldOrbSlots = onChangeShieldOrbSlots,
                 onToggleLockHudPosition = onToggleLockHudPosition,
                 onSelectTelemetryRefreshMs = onSelectTelemetryRefreshMs,
                 onToggleThermalAlert = onToggleThermalAlert,

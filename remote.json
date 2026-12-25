@@ -1,6 +1,6 @@
 {
-  "latestVersion": "2.0.7",
-  "latestVersionCode": 32,
-  "releaseNotes": "HyperShield v2.0.7: Strict Dual-SIM slot detection using per-SIM TelephonyManager state, broadcast intent extras, and PhoneAccountHandle fallback so SIM 1 and SIM 2 block independently on HyperOS",
-  "downloadUrl": "https://github.com/eclipse-lab-dev/HyperShield/releases/latest/download/HyperShield-v2.0.7.apk"
+  "latestVersion": "2.0.8",
+  "latestVersionCode": 33,
+  "releaseNotes": "HyperShield v2.0.8: Introducing Shield Orb — a draggable Liquid Glass floating orb with 120fps scale-morph animations, customizable 5-slot Quick Arc, and instant Quick | HUD mode switching",
+  "downloadUrl": "https://github.com/eclipse-lab-dev/HyperShield/releases/latest/download/HyperShield-v2.0.8.apk"
 }

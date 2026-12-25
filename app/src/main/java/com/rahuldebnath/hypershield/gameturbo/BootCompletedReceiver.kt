@@ -12,7 +12,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 
 /**
- * Restores the HyperShield Floating FPS HUD & Edge Sidebar after device reboot or app update
+ * Restores the HyperShield Floating FPS HUD & Shield Orb after device reboot or app update
  * whenever overlays are enabled in DataStore and overlay permission is granted.
  *
  * On Android 15/16 where background FGS start from BOOT_COMPLETED may be blocked,

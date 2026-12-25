@@ -66,6 +66,9 @@ import com.rahuldebnath.hypershield.data.FpsOverlayPreset
 import com.rahuldebnath.hypershield.data.GameSessionRecord
 import com.rahuldebnath.hypershield.data.HyperShieldPreferences
 import com.rahuldebnath.hypershield.data.HyperShieldSettingsState
+import com.rahuldebnath.hypershield.data.ShieldOrbAccent
+import com.rahuldebnath.hypershield.data.ShieldOrbMode
+import com.rahuldebnath.hypershield.data.ShieldOrbSlot
 import com.rahuldebnath.hypershield.hardware.ChargingGlowOverlay
 import com.rahuldebnath.hypershield.hardware.HardwareTelemetry
 import com.rahuldebnath.hypershield.hardware.LiveCapsuleSupport
@@ -134,9 +137,12 @@ class FloatingFpsService : Service() {
     private var activeHeightDp: Int = HyperShieldSettingsState.DEFAULT_OVERLAY_HEIGHT_DP
     private var activeScale: Float = 1.0f
     private var activeOpacity: Float = 0.88f
-    private var edgeHandleWidthDp: Int = HyperShieldSettingsState.DEFAULT_EDGE_HANDLE_WIDTH_DP
-    private var edgeHandleHeightDp: Int = HyperShieldSettingsState.DEFAULT_EDGE_HANDLE_HEIGHT_DP
-    private var edgeHandleOpacity: Float = HyperShieldSettingsState.DEFAULT_EDGE_HANDLE_OPACITY
+    private var shieldOrbMode: ShieldOrbMode = ShieldOrbMode.QUICK
+    private var shieldOrbSizeDp: Int = HyperShieldSettingsState.DEFAULT_SHIELD_ORB_SIZE_DP
+    private var shieldOrbIdleOpacity: Float = HyperShieldSettingsState.DEFAULT_SHIELD_ORB_IDLE_OPACITY
+    private var shieldOrbAutoTuck: Boolean = true
+    private var shieldOrbAccent: ShieldOrbAccent = ShieldOrbAccent.AQUA_CYAN
+    private var shieldOrbSlots: List<ShieldOrbSlot> = HyperShieldSettingsState.DEFAULT_SHIELD_ORB_SLOTS
     private var lockHudPosition: Boolean = false
     private var telemetryRefreshIntervalMs: Long = HyperShieldSettingsState.DEFAULT_TELEMETRY_REFRESH_MS
     private var thermalAlertEnabled: Boolean = false
@@ -228,12 +234,17 @@ class FloatingFpsService : Service() {
         var peakTempC: Float = 0f,
     )
 
+    private fun buildShieldOrbConfig(): ShieldOrbConfig = ShieldOrbConfig(
+        mode = shieldOrbMode,
+        sizeDp = shieldOrbSizeDp,
+        idleOpacity = shieldOrbIdleOpacity,
+        autoTuck = shieldOrbAutoTuck,
+        accent = shieldOrbAccent,
+        slots = shieldOrbSlots,
+    )
+
     private val applyStylingRunnable = Runnable {
-        hudSidebarController?.updateHandleAppearance(
-            edgeHandleWidthDp,
-            edgeHandleHeightDp,
-            edgeHandleOpacity,
-        )
+        hudSidebarController?.updateOrbConfig(buildShieldOrbConfig())
         if (isOverlayAdded) {
             applyOverlayStyling()
             updateOverlayMetrics()
@@ -724,6 +735,10 @@ class FloatingFpsService : Service() {
                     evaluateOverlayVisibility()
                 }
             },
+            onChangeShieldOrbMode = { mode ->
+                shieldOrbMode = mode
+                persistAsync { preferences.setShieldOrbMode(mode) }
+            },
         )
         cancelTapToResumeNotification(this)
         ensureNotificationChannel()
@@ -825,23 +840,29 @@ class FloatingFpsService : Service() {
                 HyperShieldSettingsState.MAX_OVERLAY_OPACITY,
             )
         }
-        if (intent.hasExtra(EXTRA_EDGE_HANDLE_WIDTH_DP)) {
-            edgeHandleWidthDp = intent.getIntExtra(EXTRA_EDGE_HANDLE_WIDTH_DP, edgeHandleWidthDp).coerceIn(
-                HyperShieldSettingsState.MIN_EDGE_HANDLE_WIDTH_DP,
-                HyperShieldSettingsState.MAX_EDGE_HANDLE_WIDTH_DP,
+        intent.getStringExtra(EXTRA_SHIELD_ORB_MODE)?.let {
+            shieldOrbMode = ShieldOrbMode.fromId(it)
+        }
+        if (intent.hasExtra(EXTRA_SHIELD_ORB_SIZE_DP)) {
+            shieldOrbSizeDp = intent.getIntExtra(EXTRA_SHIELD_ORB_SIZE_DP, shieldOrbSizeDp).coerceIn(
+                HyperShieldSettingsState.MIN_SHIELD_ORB_SIZE_DP,
+                HyperShieldSettingsState.MAX_SHIELD_ORB_SIZE_DP,
             )
         }
-        if (intent.hasExtra(EXTRA_EDGE_HANDLE_HEIGHT_DP)) {
-            edgeHandleHeightDp = intent.getIntExtra(EXTRA_EDGE_HANDLE_HEIGHT_DP, edgeHandleHeightDp).coerceIn(
-                HyperShieldSettingsState.MIN_EDGE_HANDLE_HEIGHT_DP,
-                HyperShieldSettingsState.MAX_EDGE_HANDLE_HEIGHT_DP,
+        if (intent.hasExtra(EXTRA_SHIELD_ORB_IDLE_OPACITY)) {
+            shieldOrbIdleOpacity = intent.getFloatExtra(EXTRA_SHIELD_ORB_IDLE_OPACITY, shieldOrbIdleOpacity).coerceIn(
+                HyperShieldSettingsState.MIN_SHIELD_ORB_IDLE_OPACITY,
+                HyperShieldSettingsState.MAX_SHIELD_ORB_IDLE_OPACITY,
             )
         }
-        if (intent.hasExtra(EXTRA_EDGE_HANDLE_OPACITY)) {
-            edgeHandleOpacity = intent.getFloatExtra(EXTRA_EDGE_HANDLE_OPACITY, edgeHandleOpacity).coerceIn(
-                HyperShieldSettingsState.MIN_EDGE_HANDLE_OPACITY,
-                HyperShieldSettingsState.MAX_EDGE_HANDLE_OPACITY,
-            )
+        if (intent.hasExtra(EXTRA_SHIELD_ORB_AUTO_TUCK)) {
+            shieldOrbAutoTuck = intent.getBooleanExtra(EXTRA_SHIELD_ORB_AUTO_TUCK, shieldOrbAutoTuck)
+        }
+        intent.getStringExtra(EXTRA_SHIELD_ORB_ACCENT)?.let {
+            shieldOrbAccent = ShieldOrbAccent.fromId(it)
+        }
+        intent.getStringExtra(EXTRA_SHIELD_ORB_SLOTS_JSON)?.let { rawJson ->
+            shieldOrbSlots = HyperShieldPreferences.parseShieldOrbSlotsJson(rawJson)
         }
         if (intent.hasExtra(EXTRA_LOCK_HUD_POSITION)) {
             lockHudPosition = intent.getBooleanExtra(EXTRA_LOCK_HUD_POSITION, lockHudPosition)
@@ -1076,18 +1097,18 @@ class FloatingFpsService : Service() {
             HyperShieldSettingsState.MIN_OVERLAY_OPACITY,
             HyperShieldSettingsState.MAX_OVERLAY_OPACITY,
         )
-        edgeHandleWidthDp = state.edgeHandleWidthDp.coerceIn(
-            HyperShieldSettingsState.MIN_EDGE_HANDLE_WIDTH_DP,
-            HyperShieldSettingsState.MAX_EDGE_HANDLE_WIDTH_DP,
+        shieldOrbMode = state.shieldOrbMode
+        shieldOrbSizeDp = state.shieldOrbSizeDp.coerceIn(
+            HyperShieldSettingsState.MIN_SHIELD_ORB_SIZE_DP,
+            HyperShieldSettingsState.MAX_SHIELD_ORB_SIZE_DP,
         )
-        edgeHandleHeightDp = state.edgeHandleHeightDp.coerceIn(
-            HyperShieldSettingsState.MIN_EDGE_HANDLE_HEIGHT_DP,
-            HyperShieldSettingsState.MAX_EDGE_HANDLE_HEIGHT_DP,
+        shieldOrbIdleOpacity = state.shieldOrbIdleOpacity.coerceIn(
+            HyperShieldSettingsState.MIN_SHIELD_ORB_IDLE_OPACITY,
+            HyperShieldSettingsState.MAX_SHIELD_ORB_IDLE_OPACITY,
         )
-        edgeHandleOpacity = state.edgeHandleOpacity.coerceIn(
-            HyperShieldSettingsState.MIN_EDGE_HANDLE_OPACITY,
-            HyperShieldSettingsState.MAX_EDGE_HANDLE_OPACITY,
-        )
+        shieldOrbAutoTuck = state.shieldOrbAutoTuck
+        shieldOrbAccent = state.shieldOrbAccent
+        shieldOrbSlots = HyperShieldPreferences.normalizeShieldOrbSlots(state.shieldOrbSlots)
         lockHudPosition = state.lockHudPosition
         telemetryRefreshIntervalMs = state.telemetryRefreshIntervalMs
         thermalAlertEnabled = state.thermalAlertEnabled
@@ -1162,11 +1183,7 @@ class FloatingFpsService : Service() {
             createOverlayView()
         }
 
-        hudSidebarController?.updateHandleAppearance(
-            edgeHandleWidthDp,
-            edgeHandleHeightDp,
-            edgeHandleOpacity,
-        )
+        hudSidebarController?.updateOrbConfig(buildShieldOrbConfig())
 
         if (isOverlayAdded) {
             applyOverlayStyling()
@@ -3090,9 +3107,12 @@ class FloatingFpsService : Service() {
         const val EXTRA_HEIGHT_DP = "extra_height_dp"
         const val EXTRA_SCALE = "extra_scale"
         const val EXTRA_OPACITY = "extra_opacity"
-        const val EXTRA_EDGE_HANDLE_WIDTH_DP = "extra_edge_handle_width_dp"
-        const val EXTRA_EDGE_HANDLE_HEIGHT_DP = "extra_edge_handle_height_dp"
-        const val EXTRA_EDGE_HANDLE_OPACITY = "extra_edge_handle_opacity"
+        const val EXTRA_SHIELD_ORB_MODE = "extra_shield_orb_mode"
+        const val EXTRA_SHIELD_ORB_SIZE_DP = "extra_shield_orb_size_dp"
+        const val EXTRA_SHIELD_ORB_IDLE_OPACITY = "extra_shield_orb_idle_opacity"
+        const val EXTRA_SHIELD_ORB_AUTO_TUCK = "extra_shield_orb_auto_tuck"
+        const val EXTRA_SHIELD_ORB_ACCENT = "extra_shield_orb_accent"
+        const val EXTRA_SHIELD_ORB_SLOTS_JSON = "extra_shield_orb_slots_json"
         const val EXTRA_LOCK_HUD_POSITION = "extra_lock_hud_position"
         const val EXTRA_TELEMETRY_REFRESH_MS = "extra_telemetry_refresh_ms"
         const val EXTRA_THERMAL_ALERT_ENABLED = "extra_thermal_alert_enabled"
@@ -3265,9 +3285,15 @@ class FloatingFpsService : Service() {
                 putExtra(EXTRA_HEIGHT_DP, state.fpsOverlayHeightDp)
                 putExtra(EXTRA_SCALE, state.fpsOverlayScale)
                 putExtra(EXTRA_OPACITY, state.fpsOverlayOpacity)
-                putExtra(EXTRA_EDGE_HANDLE_WIDTH_DP, state.edgeHandleWidthDp)
-                putExtra(EXTRA_EDGE_HANDLE_HEIGHT_DP, state.edgeHandleHeightDp)
-                putExtra(EXTRA_EDGE_HANDLE_OPACITY, state.edgeHandleOpacity)
+                putExtra(EXTRA_SHIELD_ORB_MODE, state.shieldOrbMode.id)
+                putExtra(EXTRA_SHIELD_ORB_SIZE_DP, state.shieldOrbSizeDp)
+                putExtra(EXTRA_SHIELD_ORB_IDLE_OPACITY, state.shieldOrbIdleOpacity)
+                putExtra(EXTRA_SHIELD_ORB_AUTO_TUCK, state.shieldOrbAutoTuck)
+                putExtra(EXTRA_SHIELD_ORB_ACCENT, state.shieldOrbAccent.id)
+                putExtra(
+                    EXTRA_SHIELD_ORB_SLOTS_JSON,
+                    HyperShieldPreferences.serializeShieldOrbSlotsJson(state.shieldOrbSlots),
+                )
                 putExtra(EXTRA_LOCK_HUD_POSITION, state.lockHudPosition)
                 putExtra(EXTRA_TELEMETRY_REFRESH_MS, state.telemetryRefreshIntervalMs)
                 putExtra(EXTRA_THERMAL_ALERT_ENABLED, state.thermalAlertEnabled)
@@ -3306,7 +3332,7 @@ class FloatingFpsService : Service() {
             }
 
             if (!HardwareTelemetry.hasOverlayPermission(context)) {
-                _lastOverlayError.value = "Grant 'Display over other apps' permission to enable the Floating HUD & Edge Sidebar."
+                _lastOverlayError.value = "Grant 'Display over other apps' permission to enable the Floating HUD & Shield Orb."
                 stop(context)
                 return
             }

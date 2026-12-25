@@ -85,6 +85,61 @@ enum class CallBlockTarget(
     }
 }
 
+enum class ShieldOrbMode(
+    val id: String,
+    val label: String,
+    val shortLabel: String,
+) {
+    QUICK("QUICK", "Quick Arc", "Quick"),
+    HUD("HUD", "HUD Panel", "HUD");
+
+    companion object {
+        fun fromId(id: String?): ShieldOrbMode = entries.firstOrNull { it.id == id } ?: QUICK
+    }
+}
+
+enum class ShieldOrbAccent(
+    val id: String,
+    val label: String,
+    val colorInt: Int,
+) {
+    AQUA_CYAN("AQUA_CYAN", "Aqua Cyan", 0xFF2CE5C6.toInt()),
+    EMERALD_GREEN("EMERALD_GREEN", "Emerald Green", 0xFF00E676.toInt()),
+    ELECTRIC_BLUE("ELECTRIC_BLUE", "Electric Blue", 0xFF38BDF8.toInt()),
+    PURE_WHITE("PURE_WHITE", "Pure White", 0xFFF8FAFC.toInt());
+
+    companion object {
+        fun fromId(id: String?): ShieldOrbAccent = entries.firstOrNull { it.id == id } ?: AQUA_CYAN
+    }
+}
+
+enum class ShieldOrbActionType(
+    val id: String,
+    val label: String,
+    val shortLabel: String,
+) {
+    HOME("HOME", "Home Screen", "Home"),
+    APP("APP", "Launch App", "App"),
+    TORCH("TORCH", "Flashlight / Torch", "Torch"),
+    VOLUME("VOLUME", "Volume Panel", "Volume"),
+    TOGGLE_FPS("TOGGLE_FPS", "Toggle FPS Pill", "FPS"),
+    CYCLE_DNS("CYCLE_DNS", "Cycle Private DNS", "DNS"),
+    CYCLE_HZ("CYCLE_HZ", "Cycle Refresh Rate Lock", "Hz"),
+    CYCLE_ANIM("CYCLE_ANIM", "Cycle Animation Speed", "Anim"),
+    CYCLE_CALL_BLOCK("CYCLE_CALL_BLOCK", "Toggle SIM Call Blocker", "Calls"),
+    TRIM_RAM("TRIM_RAM", "Trim RAM", "RAM"),
+    TOGGLE_DND("TOGGLE_DND", "Toggle DND", "DND");
+
+    companion object {
+        fun fromId(id: String?): ShieldOrbActionType = entries.firstOrNull { it.id == id } ?: HOME
+    }
+}
+
+data class ShieldOrbSlot(
+    val type: ShieldOrbActionType,
+    val appPackage: String = "",
+)
+
 data class GameSessionRecord(
     val id: String,
     val packageName: String,
@@ -143,6 +198,12 @@ data class HyperShieldSettingsState(
     val fallbackBlockUnknownSim: Boolean = false,
     val blockedCallCount: Int = 0,
     val lastCallBlockerEvent: String = "",
+    val shieldOrbMode: ShieldOrbMode = ShieldOrbMode.QUICK,
+    val shieldOrbSizeDp: Int = DEFAULT_SHIELD_ORB_SIZE_DP,
+    val shieldOrbIdleOpacity: Float = DEFAULT_SHIELD_ORB_IDLE_OPACITY,
+    val shieldOrbAutoTuck: Boolean = true,
+    val shieldOrbAccent: ShieldOrbAccent = ShieldOrbAccent.AQUA_CYAN,
+    val shieldOrbSlots: List<ShieldOrbSlot> = DEFAULT_SHIELD_ORB_SLOTS,
 ) {
     val hasAnyOverlayEnabled: Boolean
         get() = fpsAlwaysShow || fpsAutoGamesOnly || sidebarAlwaysShow || sidebarAutoGamesOnly || crosshairEnabled
@@ -216,6 +277,23 @@ data class HyperShieldSettingsState(
         const val MIN_CHARGING_CAPSULE_TOP_OFFSET_DP = 0
         const val MAX_CHARGING_CAPSULE_TOP_OFFSET_DP = 60
         const val DEFAULT_CHARGING_CAPSULE_TOP_OFFSET_DP = 8
+
+        const val SHIELD_ORB_SLOT_COUNT = 5
+        const val MIN_SHIELD_ORB_SIZE_DP = 36
+        const val MAX_SHIELD_ORB_SIZE_DP = 60
+        const val DEFAULT_SHIELD_ORB_SIZE_DP = 46
+
+        const val MIN_SHIELD_ORB_IDLE_OPACITY = 0.25f
+        const val MAX_SHIELD_ORB_IDLE_OPACITY = 1.0f
+        const val DEFAULT_SHIELD_ORB_IDLE_OPACITY = 0.60f
+
+        val DEFAULT_SHIELD_ORB_SLOTS: List<ShieldOrbSlot> = listOf(
+            ShieldOrbSlot(ShieldOrbActionType.HOME),
+            ShieldOrbSlot(ShieldOrbActionType.TORCH),
+            ShieldOrbSlot(ShieldOrbActionType.VOLUME),
+            ShieldOrbSlot(ShieldOrbActionType.TOGGLE_FPS),
+            ShieldOrbSlot(ShieldOrbActionType.TRIM_RAM),
+        )
     }
 }
 
@@ -267,6 +345,12 @@ class HyperShieldPreferences(private val context: Context) {
         val FALLBACK_BLOCK_UNKNOWN_SIM = booleanPreferencesKey("fallback_block_unknown_sim")
         val BLOCKED_CALL_COUNT = intPreferencesKey("blocked_call_count")
         val LAST_CALL_BLOCKER_EVENT = stringPreferencesKey("last_call_blocker_event")
+        val SHIELD_ORB_MODE = stringPreferencesKey("shield_orb_mode")
+        val SHIELD_ORB_SIZE_DP = intPreferencesKey("shield_orb_size_dp")
+        val SHIELD_ORB_IDLE_OPACITY = floatPreferencesKey("shield_orb_idle_opacity")
+        val SHIELD_ORB_AUTO_TUCK = booleanPreferencesKey("shield_orb_auto_tuck")
+        val SHIELD_ORB_ACCENT = stringPreferencesKey("shield_orb_accent")
+        val SHIELD_ORB_SLOTS_JSON = stringPreferencesKey("shield_orb_slots_json")
     }
 
     val settingsFlow: Flow<HyperShieldSettingsState> = context.hyperShieldDataStore.data.map { prefs ->
@@ -415,6 +499,22 @@ class HyperShieldPreferences(private val context: Context) {
             fallbackBlockUnknownSim = prefs[Keys.FALLBACK_BLOCK_UNKNOWN_SIM] ?: false,
             blockedCallCount = (prefs[Keys.BLOCKED_CALL_COUNT] ?: 0).coerceAtLeast(0),
             lastCallBlockerEvent = prefs[Keys.LAST_CALL_BLOCKER_EVENT].orEmpty(),
+            shieldOrbMode = ShieldOrbMode.fromId(prefs[Keys.SHIELD_ORB_MODE]),
+            shieldOrbSizeDp = (prefs[Keys.SHIELD_ORB_SIZE_DP]
+                ?: HyperShieldSettingsState.DEFAULT_SHIELD_ORB_SIZE_DP)
+                .coerceIn(
+                    HyperShieldSettingsState.MIN_SHIELD_ORB_SIZE_DP,
+                    HyperShieldSettingsState.MAX_SHIELD_ORB_SIZE_DP,
+                ),
+            shieldOrbIdleOpacity = (prefs[Keys.SHIELD_ORB_IDLE_OPACITY]
+                ?: HyperShieldSettingsState.DEFAULT_SHIELD_ORB_IDLE_OPACITY)
+                .coerceIn(
+                    HyperShieldSettingsState.MIN_SHIELD_ORB_IDLE_OPACITY,
+                    HyperShieldSettingsState.MAX_SHIELD_ORB_IDLE_OPACITY,
+                ),
+            shieldOrbAutoTuck = prefs[Keys.SHIELD_ORB_AUTO_TUCK] ?: true,
+            shieldOrbAccent = ShieldOrbAccent.fromId(prefs[Keys.SHIELD_ORB_ACCENT]),
+            shieldOrbSlots = parseShieldOrbSlotsJson(prefs[Keys.SHIELD_ORB_SLOTS_JSON]),
         )
     }
 
@@ -756,7 +856,91 @@ class HyperShieldPreferences(private val context: Context) {
         }
     }
 
+    suspend fun setShieldOrbMode(mode: ShieldOrbMode) {
+        context.hyperShieldDataStore.edit { it[Keys.SHIELD_ORB_MODE] = mode.id }
+    }
+
+    suspend fun setShieldOrbSizeDp(sizeDp: Int) {
+        context.hyperShieldDataStore.edit {
+            it[Keys.SHIELD_ORB_SIZE_DP] = sizeDp.coerceIn(
+                HyperShieldSettingsState.MIN_SHIELD_ORB_SIZE_DP,
+                HyperShieldSettingsState.MAX_SHIELD_ORB_SIZE_DP,
+            )
+        }
+    }
+
+    suspend fun setShieldOrbIdleOpacity(opacity: Float) {
+        context.hyperShieldDataStore.edit {
+            it[Keys.SHIELD_ORB_IDLE_OPACITY] = opacity.coerceIn(
+                HyperShieldSettingsState.MIN_SHIELD_ORB_IDLE_OPACITY,
+                HyperShieldSettingsState.MAX_SHIELD_ORB_IDLE_OPACITY,
+            )
+        }
+    }
+
+    suspend fun setShieldOrbAutoTuck(enabled: Boolean) {
+        context.hyperShieldDataStore.edit { it[Keys.SHIELD_ORB_AUTO_TUCK] = enabled }
+    }
+
+    suspend fun setShieldOrbAccent(accent: ShieldOrbAccent) {
+        context.hyperShieldDataStore.edit { it[Keys.SHIELD_ORB_ACCENT] = accent.id }
+    }
+
+    suspend fun setShieldOrbSlots(slots: List<ShieldOrbSlot>) {
+        val normalized = normalizeShieldOrbSlots(slots)
+        context.hyperShieldDataStore.edit {
+            it[Keys.SHIELD_ORB_SLOTS_JSON] = serializeShieldOrbSlotsJson(normalized)
+        }
+    }
+
     companion object {
+        fun normalizeShieldOrbSlots(raw: List<ShieldOrbSlot>): List<ShieldOrbSlot> {
+            val defaults = HyperShieldSettingsState.DEFAULT_SHIELD_ORB_SLOTS
+            return List(HyperShieldSettingsState.SHIELD_ORB_SLOT_COUNT) { index ->
+                raw.getOrNull(index) ?: defaults[index]
+            }
+        }
+
+        fun serializeShieldOrbSlotsJson(slots: List<ShieldOrbSlot>): String {
+            val normalized = normalizeShieldOrbSlots(slots)
+            val array = JSONArray()
+            normalized.forEach { slot ->
+                val obj = JSONObject().apply {
+                    put("type", slot.type.id)
+                    if (slot.appPackage.isNotBlank()) {
+                        put("pkg", slot.appPackage.trim())
+                    }
+                }
+                array.put(obj)
+            }
+            return array.toString()
+        }
+
+        fun parseShieldOrbSlotsJson(raw: String?): List<ShieldOrbSlot> {
+            if (raw.isNullOrBlank()) return HyperShieldSettingsState.DEFAULT_SHIELD_ORB_SLOTS
+            return try {
+                val array = JSONArray(raw)
+                val parsed = ArrayList<ShieldOrbSlot>(HyperShieldSettingsState.SHIELD_ORB_SLOT_COUNT)
+                for (i in 0 until array.length().coerceAtMost(HyperShieldSettingsState.SHIELD_ORB_SLOT_COUNT)) {
+                    val obj = array.optJSONObject(i)
+                    if (obj == null) {
+                        parsed.add(HyperShieldSettingsState.DEFAULT_SHIELD_ORB_SLOTS[i])
+                        continue
+                    }
+                    val type = ShieldOrbActionType.fromId(obj.optString("type", "HOME"))
+                    val pkg = obj.optString("pkg", "").trim()
+                    if (type == ShieldOrbActionType.APP && pkg.isEmpty()) {
+                        parsed.add(HyperShieldSettingsState.DEFAULT_SHIELD_ORB_SLOTS[i])
+                    } else {
+                        parsed.add(ShieldOrbSlot(type = type, appPackage = pkg))
+                    }
+                }
+                normalizeShieldOrbSlots(parsed)
+            } catch (_: Exception) {
+                HyperShieldSettingsState.DEFAULT_SHIELD_ORB_SLOTS
+            }
+        }
+
         private fun parseGameSessionsJson(raw: String?): List<GameSessionRecord> {
             if (raw.isNullOrBlank()) return emptyList()
             return try {

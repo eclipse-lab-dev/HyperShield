@@ -55,6 +55,9 @@ import com.rahuldebnath.hypershield.data.CallBlockTarget
 import com.rahuldebnath.hypershield.data.CrosshairStyle
 import com.rahuldebnath.hypershield.data.FpsOverlayPreset
 import com.rahuldebnath.hypershield.data.HyperShieldSettingsState
+import com.rahuldebnath.hypershield.data.ShieldOrbAccent
+import com.rahuldebnath.hypershield.data.ShieldOrbMode
+import com.rahuldebnath.hypershield.data.ShieldOrbSlot
 import com.rahuldebnath.hypershield.gameturbo.FloatingFpsService
 import com.rahuldebnath.hypershield.hardware.CallBlockerHelper
 import com.rahuldebnath.hypershield.hardware.DeveloperTweaksHelper
@@ -95,10 +98,13 @@ fun FpsTurboTab(
     onChangeHeightDp: (Int) -> Unit,
     onChangeScale: (Float) -> Unit,
     onChangeOpacity: (Float) -> Unit,
-    onPreviewEdgeHandleAppearance: (widthDp: Int, heightDp: Int, opacity: Float) -> Unit,
-    onChangeEdgeHandleWidthDp: (Int) -> Unit,
-    onChangeEdgeHandleHeightDp: (Int) -> Unit,
-    onChangeEdgeHandleOpacity: (Float) -> Unit,
+    onSelectShieldOrbMode: (ShieldOrbMode) -> Unit,
+    onPreviewShieldOrbAppearance: (sizeDp: Int, idleOpacity: Float, accent: ShieldOrbAccent) -> Unit,
+    onChangeShieldOrbSizeDp: (Int) -> Unit,
+    onChangeShieldOrbIdleOpacity: (Float) -> Unit,
+    onToggleShieldOrbAutoTuck: (Boolean) -> Unit,
+    onSelectShieldOrbAccent: (ShieldOrbAccent) -> Unit,
+    onChangeShieldOrbSlots: (List<ShieldOrbSlot>) -> Unit,
     onToggleLockHudPosition: (Boolean) -> Unit,
     onSelectTelemetryRefreshMs: (Long) -> Unit,
     onToggleThermalAlert: (Boolean) -> Unit,
@@ -231,17 +237,21 @@ fun FpsTurboTab(
             return
         }
         FpsDetailScreen.SIDEBAR_CONTROLS -> {
-            HudSidebarControlsDetailScreen(
+            ShieldOrbDetailScreen(
                 settings = settings,
                 permissions = permissions,
+                launcherApps = launcherApps,
                 onRequestNotificationPermission = { requestNotificationIfNeeded() },
                 onRequestOverlayHint = { localPermissionHint = it },
                 onToggleSidebarAlwaysShow = onToggleSidebarAlwaysShow,
                 onToggleSidebarAutoGamesOnly = onToggleSidebarAutoGamesOnly,
-                onPreviewEdgeHandleAppearance = onPreviewEdgeHandleAppearance,
-                onChangeEdgeHandleWidthDp = onChangeEdgeHandleWidthDp,
-                onChangeEdgeHandleHeightDp = onChangeEdgeHandleHeightDp,
-                onChangeEdgeHandleOpacity = onChangeEdgeHandleOpacity,
+                onSelectShieldOrbMode = onSelectShieldOrbMode,
+                onPreviewShieldOrbAppearance = onPreviewShieldOrbAppearance,
+                onChangeShieldOrbSizeDp = onChangeShieldOrbSizeDp,
+                onChangeShieldOrbIdleOpacity = onChangeShieldOrbIdleOpacity,
+                onToggleShieldOrbAutoTuck = onToggleShieldOrbAutoTuck,
+                onSelectShieldOrbAccent = onSelectShieldOrbAccent,
+                onChangeShieldOrbSlots = onChangeShieldOrbSlots,
                 onBack = { activeDetail = null },
                 modifier = modifier,
             )
@@ -447,7 +457,7 @@ fun FpsTurboTab(
                         contentPaddingVertical = 10.dp,
                     ) {
                         Text(
-                            text = "Sidebar",
+                            text = "Shield Orb",
                             style = MaterialTheme.typography.labelSmall,
                             color = TextSecondary,
                         )
@@ -484,8 +494,8 @@ fun FpsTurboTab(
 
         item {
             GlassOptionCard(
-                title = "HUD Sidebar & Quick Controls",
-                subtitle = "4-tab glass sidebar • ${settings.edgeHandleWidthDp}dp × ${settings.edgeHandleHeightDp}dp handle",
+                title = "Shield Orb & Quick Arc",
+                subtitle = "${settings.shieldOrbMode.label} • ${settings.shieldOrbSizeDp}dp orb • 5 shortcuts",
                 icon = Icons.Rounded.ViewSidebar,
                 iconAccent = HyperEmerald,
                 statusBadgeText = sidebarModeSummary,
