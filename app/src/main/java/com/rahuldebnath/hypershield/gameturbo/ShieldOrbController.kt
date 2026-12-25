@@ -120,6 +120,7 @@ class ShieldOrbController(
     private var orbYFraction: Float = 0.48f
     private var orbVisualState: OrbVisualState = OrbVisualState.EXPANDED_ORB
     private var isOrbTucked: Boolean = false
+    private var isAutoTuckScheduled: Boolean = false
     private var orbTuckGeneration: Int = 0
     private var tuckAnimator: ValueAnimator? = null
     private var isFullscreenMode: Boolean = false
@@ -174,6 +175,7 @@ class ShieldOrbController(
     }
 
     private val autoTuckRunnable = Runnable {
+        isAutoTuckScheduled = false
         if (!isDragging && !isArcOpenState && !callbacks.isAnyModePanelOpen()) {
             applyOrbIdleState(tuck = config.autoTuck, animate = true)
         }
@@ -254,7 +256,7 @@ class ShieldOrbController(
         isFullscreenMode = isFullscreen
         if (!isOrbAdded || isDragging || isArcOpenState || callbacks.isAnyModePanelOpen()) return
         if (isFullscreen && config.moveAsideFullscreen) {
-            mainHandler.removeCallbacks(autoTuckRunnable)
+            cancelAutoTuck()
             applyOrbIdleState(tuck = true, animate = true)
         } else {
             wakeOrb(animate = true)
@@ -264,16 +266,30 @@ class ShieldOrbController(
 
     fun setVisible(visible: Boolean) {
         if (visible) {
+            val wasAlreadyVisible = isOrbAdded &&
+                orbWindowContainer != null &&
+                orbWindowContainer?.visibility == View.VISIBLE
             ensureOrbAttached()
             orbWindowContainer?.let { view ->
                 if (view.visibility != View.VISIBLE) {
                     view.visibility = View.VISIBLE
                 }
             }
-            wakeOrb(animate = false)
-            scheduleAutoTuck()
+            if (!wasAlreadyVisible) {
+                wakeOrb(animate = false)
+                scheduleAutoTuck()
+            } else if (
+                orbVisualState == OrbVisualState.EXPANDED_ORB &&
+                !isAutoTuckScheduled &&
+                tuckAnimator == null &&
+                !isDragging &&
+                !isArcOpenState &&
+                !callbacks.isAnyModePanelOpen()
+            ) {
+                scheduleAutoTuck()
+            }
         } else {
-            mainHandler.removeCallbacks(autoTuckRunnable)
+            cancelAutoTuck()
             closeQuickArc()
             orbWindowContainer?.let { view ->
                 if (view.visibility != View.GONE) {
@@ -296,7 +312,7 @@ class ShieldOrbController(
         if (isArcOpenState) return
         val root = ensureArcAttached() ?: return
         wakeOrb(animate = true)
-        mainHandler.removeCallbacks(autoTuckRunnable)
+        cancelAutoTuck()
 
         rebuildArcContents()
 
@@ -421,7 +437,7 @@ class ShieldOrbController(
     }
 
     fun notifyHostPanelOpened() {
-        mainHandler.removeCallbacks(autoTuckRunnable)
+        cancelAutoTuck()
         wakeOrb(animate = true)
         closeQuickArc()
     }
@@ -489,7 +505,7 @@ class ShieldOrbController(
     }
 
     fun destroy() {
-        mainHandler.removeCallbacks(autoTuckRunnable)
+        cancelAutoTuck()
         mainHandler.removeCallbacks(preInflateArcRunnable)
         snapAnimator?.cancel()
         snapAnimator = null
@@ -639,7 +655,7 @@ class ShieldOrbController(
                 return when (event.actionMasked) {
                     MotionEvent.ACTION_DOWN -> {
                         snapAnimator?.cancel()
-                        mainHandler.removeCallbacks(autoTuckRunnable)
+                        cancelAutoTuck()
                         mainHandler.removeCallbacks(longPressRunnable)
                         wakeOrb(animate = true)
                         startX = lp.x
@@ -913,9 +929,17 @@ class ShieldOrbController(
         }
     }
 
+    private fun cancelAutoTuck() {
+        mainHandler.removeCallbacks(autoTuckRunnable)
+        isAutoTuckScheduled = false
+    }
+
     private fun scheduleAutoTuck() {
         mainHandler.removeCallbacks(autoTuckRunnable)
-        if (!isOrbAdded) return
+        isAutoTuckScheduled = false
+        if (!isOrbAdded || isDragging || isArcOpenState || callbacks.isAnyModePanelOpen()) return
+        if (orbVisualState == OrbVisualState.TUCKED_CRESCENT) return
+        isAutoTuckScheduled = true
         mainHandler.postDelayed(autoTuckRunnable, AUTO_TUCK_DELAY_MS)
     }
 
@@ -1043,15 +1067,18 @@ class ShieldOrbController(
         circleView.background = buildCrescentDrawable(config.accent.colorInt, isDockedLeft)
         circleView.outlineProvider = ViewOutlineProvider.BACKGROUND
         circleView.clipToOutline = false
-        circleView.elevation = dpToPx(3f).toFloat()
+        circleView.elevation = 0f
+
+        val tuckedTx = if (isDockedLeft) -dpToPx(1.5f).toFloat() else dpToPx(1.5f).toFloat()
 
         val commitTuckedWindowLayout = {
             if (isOrbAdded && orbWindowContainer === container && orbVisualState == OrbVisualState.TUCKED_CRESCENT) {
                 circleView.layoutParams = FrameLayout.LayoutParams(crescentW, crescentH, circleGravity)
-                circleView.translationX = 0f
+                circleView.translationX = tuckedTx
                 circleView.scaleX = 1f
                 circleView.scaleY = 1f
                 circleView.alpha = targetAlpha
+                circleView.requestLayout()
                 lp.width = hitW
                 lp.height = hitH
                 lp.x = tuckedX
@@ -1088,7 +1115,7 @@ class ShieldOrbController(
                 cLp.height = curH
                 cLp.gravity = circleGravity
                 circleView.layoutParams = cLp
-                circleView.translationX = startTx * (1f - f)
+                circleView.translationX = startTx + (tuckedTx - startTx) * f
                 circleView.alpha = startAlpha + (targetAlpha - startAlpha) * f
             }
             addListener(object : AnimatorListenerAdapter() {

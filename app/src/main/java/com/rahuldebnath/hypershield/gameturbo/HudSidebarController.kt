@@ -271,15 +271,20 @@ class HudSidebarController(
     }
 
     fun setVisible(visible: Boolean) {
+        val changed = isOrbVisibleTarget != visible
         isOrbVisibleTarget = visible
         if (visible) {
             ensureOrbController().setVisible(true)
-            mainHandler.removeCallbacks(preInflatePanelRunnable)
-            mainHandler.post(preInflatePanelRunnable)
+            if (changed) {
+                mainHandler.removeCallbacks(preInflatePanelRunnable)
+                mainHandler.post(preInflatePanelRunnable)
+            }
         } else {
             mainHandler.removeCallbacks(preInflatePanelRunnable)
             shieldOrbController?.setVisible(false)
-            closePanel()
+            if (changed) {
+                closePanel()
+            }
         }
     }
 

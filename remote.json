@@ -1,6 +1,6 @@
 {
-  "latestVersion": "2.1.3",
-  "latestVersionCode": 38,
-  "releaseNotes": "HyperShield v2.1.3: Upgraded Shield Orb idle tuck to a foolproof 14dp x 44dp translucent half-pill edge crescent inside a 24dp x 52dp flush touch target, auto-tucking 3 seconds after startup, drag, or menu close",
-  "downloadUrl": "https://github.com/eclipse-lab-dev/HyperShield/releases/latest/download/HyperShield-v2.1.3.apk"
+  "latestVersion": "2.1.4",
+  "latestVersionCode": 39,
+  "releaseNotes": "HyperShield v2.1.4: Fixed Shield Orb 3-second idle tuck timer being repeatedly reset by background visibility polls so it reliably shrinks into a sleek 14dp x 44dp translucent half-pill edge crescent",
+  "downloadUrl": "https://github.com/eclipse-lab-dev/HyperShield/releases/latest/download/HyperShield-v2.1.4.apk"
 }
