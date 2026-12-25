@@ -480,6 +480,7 @@ fun HyperShieldApp(
                                 onToggleShieldOrbAutoTuck = { viewModel.setShieldOrbAutoTuck(it) },
                                 onToggleShieldOrbMoveAsideFullscreen = { viewModel.setShieldOrbMoveAsideFullscreen(it) },
                                 onToggleShieldOrbHideOnLandscape = { viewModel.setShieldOrbHideOnLandscape(it) },
+                                onToggleCloseOrbOnOutsideTap = { viewModel.setCloseOrbOnOutsideTap(it) },
                                 onChangeShieldOrbHiddenApps = { viewModel.setShieldOrbHiddenApps(it) },
                                 onSelectShieldOrbAccent = { viewModel.setShieldOrbAccent(it) },
                                 onChangeShieldOrbSlots = { viewModel.setShieldOrbSlots(it) },

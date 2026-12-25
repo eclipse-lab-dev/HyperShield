@@ -146,6 +146,7 @@ class FloatingFpsService : Service() {
     private var shieldOrbMoveAsideFullscreen: Boolean = true
     private var shieldOrbHideOnLandscape: Boolean = false
     private var shieldOrbHiddenApps: Set<String> = emptySet()
+    private var closeOrbOnOutsideTap: Boolean = false
     private var shieldOrbAccent: ShieldOrbAccent = ShieldOrbAccent.PURE_WHITE
     private var shieldOrbSlots: List<ShieldOrbSlot> = HyperShieldSettingsState.DEFAULT_SHIELD_ORB_SLOTS
     private var lockHudPosition: Boolean = false
@@ -249,6 +250,7 @@ class FloatingFpsService : Service() {
         autoTuck = shieldOrbAutoTuck,
         moveAsideFullscreen = shieldOrbMoveAsideFullscreen,
         hideOnLandscape = shieldOrbHideOnLandscape,
+        closeOrbOnOutsideTap = closeOrbOnOutsideTap,
         accent = shieldOrbAccent,
         slots = shieldOrbSlots,
     )
@@ -426,6 +428,7 @@ class FloatingFpsService : Service() {
     private fun buildHudControlState(): HudControlState = HudControlState(
         isFpsPillVisible = isFpsPillCurrentlyVisible(),
         lockHudPosition = lockHudPosition,
+        closeOrbOnOutsideTap = closeOrbOnOutsideTap,
         preset = activePreset,
         widthDp = activeWidthDp,
         heightDp = activeHeightDp,
@@ -480,6 +483,13 @@ class FloatingFpsService : Service() {
             if (isOverlayAdded) applyOverlayStyling()
             hudSidebarController?.syncControlState(buildHudControlState())
             persistAsync { preferences.setLockHudPosition(locked) }
+        }
+
+        override fun onToggleCloseOrbOnOutsideTap(closeOnOutside: Boolean) {
+            closeOrbOnOutsideTap = closeOnOutside
+            hudSidebarController?.updateOrbConfig(buildShieldOrbConfig())
+            hudSidebarController?.syncControlState(buildHudControlState())
+            persistAsync { preferences.setCloseOrbOnOutsideTap(closeOnOutside) }
         }
 
         override fun onCycleCallBlockTarget() {
@@ -888,6 +898,12 @@ class FloatingFpsService : Service() {
         if (intent.hasExtra(EXTRA_SHIELD_ORB_HIDDEN_APPS)) {
             shieldOrbHiddenApps = intent.getStringArrayListExtra(EXTRA_SHIELD_ORB_HIDDEN_APPS)?.toSet() ?: emptySet()
         }
+        if (intent.hasExtra(EXTRA_CLOSE_ORB_ON_OUTSIDE_TAP)) {
+            closeOrbOnOutsideTap = intent.getBooleanExtra(
+                EXTRA_CLOSE_ORB_ON_OUTSIDE_TAP,
+                closeOrbOnOutsideTap,
+            )
+        }
         intent.getStringExtra(EXTRA_SHIELD_ORB_ACCENT)?.let {
             shieldOrbAccent = ShieldOrbAccent.fromId(it)
         }
@@ -1143,6 +1159,7 @@ class FloatingFpsService : Service() {
         shieldOrbMoveAsideFullscreen = state.shieldOrbMoveAsideFullscreen
         shieldOrbHideOnLandscape = state.shieldOrbHideOnLandscape
         shieldOrbHiddenApps = state.shieldOrbHiddenApps
+        closeOrbOnOutsideTap = state.closeOrbOnOutsideTap
         shieldOrbAccent = state.shieldOrbAccent
         shieldOrbSlots = HyperShieldPreferences.normalizeShieldOrbSlots(state.shieldOrbSlots)
         lockHudPosition = state.lockHudPosition
@@ -3166,6 +3183,7 @@ class FloatingFpsService : Service() {
         const val EXTRA_SHIELD_ORB_MOVE_ASIDE_FULLSCREEN = "extra_shield_orb_move_aside_fullscreen"
         const val EXTRA_SHIELD_ORB_HIDE_ON_LANDSCAPE = "extra_shield_orb_hide_on_landscape"
         const val EXTRA_SHIELD_ORB_HIDDEN_APPS = "extra_shield_orb_hidden_apps"
+        const val EXTRA_CLOSE_ORB_ON_OUTSIDE_TAP = "extra_close_orb_on_outside_tap"
         const val EXTRA_SHIELD_ORB_ACCENT = "extra_shield_orb_accent"
         const val EXTRA_SHIELD_ORB_SLOTS_JSON = "extra_shield_orb_slots_json"
         const val EXTRA_LOCK_HUD_POSITION = "extra_lock_hud_position"
@@ -3351,6 +3369,7 @@ class FloatingFpsService : Service() {
                     EXTRA_SHIELD_ORB_HIDDEN_APPS,
                     ArrayList(state.shieldOrbHiddenApps),
                 )
+                putExtra(EXTRA_CLOSE_ORB_ON_OUTSIDE_TAP, state.closeOrbOnOutsideTap)
                 putExtra(EXTRA_SHIELD_ORB_ACCENT, state.shieldOrbAccent.id)
                 putExtra(
                     EXTRA_SHIELD_ORB_SLOTS_JSON,

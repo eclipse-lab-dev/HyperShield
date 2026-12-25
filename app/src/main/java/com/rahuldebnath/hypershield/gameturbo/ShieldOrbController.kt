@@ -69,6 +69,7 @@ data class ShieldOrbConfig(
     val autoTuck: Boolean = true,
     val moveAsideFullscreen: Boolean = true,
     val hideOnLandscape: Boolean = false,
+    val closeOrbOnOutsideTap: Boolean = false,
     val accent: ShieldOrbAccent = ShieldOrbAccent.PURE_WHITE,
     val slots: List<ShieldOrbSlot> = HyperShieldSettingsState.DEFAULT_SHIELD_ORB_SLOTS,
 )
@@ -908,8 +909,12 @@ class ShieldOrbController(
             alpha = 0f
             setOnTouchListener { _, event ->
                 if (isArcOpenState && event.action == MotionEvent.ACTION_OUTSIDE) {
-                    closeQuickArc()
-                    true
+                    if (config.closeOrbOnOutsideTap) {
+                        closeQuickArc()
+                        true
+                    } else {
+                        false
+                    }
                 } else {
                     false
                 }

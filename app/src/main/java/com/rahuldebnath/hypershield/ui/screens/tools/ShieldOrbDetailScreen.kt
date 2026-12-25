@@ -127,6 +127,7 @@ fun ShieldOrbDetailScreen(
     onToggleShieldOrbAutoTuck: (Boolean) -> Unit,
     onToggleShieldOrbMoveAsideFullscreen: (Boolean) -> Unit,
     onToggleShieldOrbHideOnLandscape: (Boolean) -> Unit,
+    onToggleCloseOrbOnOutsideTap: (Boolean) -> Unit,
     onChangeShieldOrbHiddenApps: (Set<String>) -> Unit,
     onSelectShieldOrbAccent: (ShieldOrbAccent) -> Unit,
     onChangeShieldOrbSlots: (List<ShieldOrbSlot>) -> Unit,
@@ -795,6 +796,19 @@ fun ShieldOrbDetailScreen(
                     thumbColor = switchThumbColor,
                     testTag = "shield_orb_hide_landscape_switch",
                     onCheckedChange = onToggleShieldOrbHideOnLandscape,
+                )
+
+                Spacer(modifier = Modifier.height(10.dp))
+
+                // 10. Close on Outside Tap
+                OrbToggleRow(
+                    title = "Close on Outside Tap",
+                    subtitle = "Turn off to keep Shield Orb & HUD open while touching background apps; tap the orb again to close",
+                    checked = settings.closeOrbOnOutsideTap,
+                    accentColor = activeAccentColor,
+                    thumbColor = switchThumbColor,
+                    testTag = "shield_orb_close_outside_tap_switch",
+                    onCheckedChange = onToggleCloseOrbOnOutsideTap,
                 )
             }
         }

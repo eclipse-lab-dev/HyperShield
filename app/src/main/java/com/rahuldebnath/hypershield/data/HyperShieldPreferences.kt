@@ -221,6 +221,7 @@ data class HyperShieldSettingsState(
     val shieldOrbMoveAsideFullscreen: Boolean = true,
     val shieldOrbHideOnLandscape: Boolean = false,
     val shieldOrbHiddenApps: Set<String> = emptySet(),
+    val closeOrbOnOutsideTap: Boolean = false,
     val shieldOrbAccent: ShieldOrbAccent = ShieldOrbAccent.PURE_WHITE,
     val shieldOrbSlots: List<ShieldOrbSlot> = DEFAULT_SHIELD_ORB_SLOTS,
 ) {
@@ -372,6 +373,7 @@ class HyperShieldPreferences(private val context: Context) {
         val SHIELD_ORB_MOVE_ASIDE_FULLSCREEN = booleanPreferencesKey("shield_orb_move_aside_fullscreen")
         val SHIELD_ORB_HIDE_ON_LANDSCAPE = booleanPreferencesKey("shield_orb_hide_on_landscape")
         val SHIELD_ORB_HIDDEN_APPS = stringSetPreferencesKey("shield_orb_hidden_apps")
+        val CLOSE_ORB_ON_OUTSIDE_TAP = booleanPreferencesKey("close_orb_on_outside_tap")
         val SHIELD_ORB_ACCENT = stringPreferencesKey("shield_orb_accent")
         val SHIELD_ORB_SLOTS_JSON = stringPreferencesKey("shield_orb_slots_json")
     }
@@ -540,6 +542,7 @@ class HyperShieldPreferences(private val context: Context) {
             shieldOrbMoveAsideFullscreen = prefs[Keys.SHIELD_ORB_MOVE_ASIDE_FULLSCREEN] ?: true,
             shieldOrbHideOnLandscape = prefs[Keys.SHIELD_ORB_HIDE_ON_LANDSCAPE] ?: false,
             shieldOrbHiddenApps = prefs[Keys.SHIELD_ORB_HIDDEN_APPS] ?: emptySet(),
+            closeOrbOnOutsideTap = prefs[Keys.CLOSE_ORB_ON_OUTSIDE_TAP] ?: false,
             shieldOrbAccent = ShieldOrbAccent.fromId(prefs[Keys.SHIELD_ORB_ACCENT]),
             shieldOrbSlots = parseShieldOrbSlotsJson(prefs[Keys.SHIELD_ORB_SLOTS_JSON]),
         )
@@ -929,6 +932,10 @@ class HyperShieldPreferences(private val context: Context) {
         context.hyperShieldDataStore.edit { it[Keys.SHIELD_ORB_HIDDEN_APPS] = packages }
     }
 
+    suspend fun setCloseOrbOnOutsideTap(enabled: Boolean) {
+        context.hyperShieldDataStore.edit { it[Keys.CLOSE_ORB_ON_OUTSIDE_TAP] = enabled }
+    }
+
     suspend fun setShieldOrbSlots(slots: List<ShieldOrbSlot>) {
         val normalized = normalizeShieldOrbSlots(slots)
         context.hyperShieldDataStore.edit {
@@ -946,6 +953,7 @@ class HyperShieldPreferences(private val context: Context) {
             it[Keys.SHIELD_ORB_MOVE_ASIDE_FULLSCREEN] = true
             it[Keys.SHIELD_ORB_HIDE_ON_LANDSCAPE] = false
             it[Keys.SHIELD_ORB_HIDDEN_APPS] = emptySet()
+            it[Keys.CLOSE_ORB_ON_OUTSIDE_TAP] = false
             it[Keys.SHIELD_ORB_ACCENT] = ShieldOrbAccent.PURE_WHITE.id
             it[Keys.SHIELD_ORB_SLOTS_JSON] = serializeShieldOrbSlotsJson(
                 HyperShieldSettingsState.DEFAULT_SHIELD_ORB_SLOTS,

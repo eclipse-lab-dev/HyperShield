@@ -1,6 +1,6 @@
 {
-  "latestVersion": "2.0.9",
-  "latestVersionCode": 34,
-  "releaseNotes": "HyperShield v2.0.9: AMOLED Ghost translucent glass theme, Shield Orb swipe gesture with haptics, edge crescent auto-tuck, fullscreen & landscape controls, per-app auto-hide, and 13 shortcuts",
-  "downloadUrl": "https://github.com/eclipse-lab-dev/HyperShield/releases/latest/download/HyperShield-v2.0.9.apk"
+  "latestVersion": "2.1.0",
+  "latestVersionCode": 35,
+  "releaseNotes": "HyperShield v2.1.0: Added configurable Close on Outside Tap toggle for Shield Orb and HUD Panel plus a quick Keep Open pill inside the HUD Panel",
+  "downloadUrl": "https://github.com/eclipse-lab-dev/HyperShield/releases/latest/download/HyperShield-v2.1.0.apk"
 }

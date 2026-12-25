@@ -47,6 +47,7 @@ import com.rahuldebnath.hypershield.ui.theme.GlassRimTop
 import com.rahuldebnath.hypershield.ui.theme.HyperBlue
 import com.rahuldebnath.hypershield.ui.theme.HyperCyan
 import com.rahuldebnath.hypershield.ui.theme.ObsidianBg
+import com.rahuldebnath.hypershield.ui.theme.ObsidianBgDeep
 import com.rahuldebnath.hypershield.ui.theme.ObsidianBorder
 import com.rahuldebnath.hypershield.ui.theme.ObsidianCardBottom
 import com.rahuldebnath.hypershield.ui.theme.ObsidianCardTop

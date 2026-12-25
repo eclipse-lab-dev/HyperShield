@@ -764,6 +764,16 @@ class HyperShieldViewModel(application: Application) : AndroidViewModel(applicat
         }
     }
 
+    fun setCloseOrbOnOutsideTap(enabled: Boolean) {
+        viewModelScope.launch {
+            preferences.setCloseOrbOnOutsideTap(enabled)
+            val updated = settings.value.copy(closeOrbOnOutsideTap = enabled)
+            if (updated.hasAnyOverlayEnabled) {
+                FloatingFpsService.syncWithSettings(appContext, updated)
+            }
+        }
+    }
+
     fun resetShieldOrbDefaults() {
         viewModelScope.launch {
             preferences.resetShieldOrbDefaults()
@@ -776,6 +786,7 @@ class HyperShieldViewModel(application: Application) : AndroidViewModel(applicat
                 shieldOrbMoveAsideFullscreen = true,
                 shieldOrbHideOnLandscape = false,
                 shieldOrbHiddenApps = emptySet(),
+                closeOrbOnOutsideTap = false,
                 shieldOrbAccent = ShieldOrbAccent.PURE_WHITE,
                 shieldOrbSlots = HyperShieldSettingsState.DEFAULT_SHIELD_ORB_SLOTS,
             )

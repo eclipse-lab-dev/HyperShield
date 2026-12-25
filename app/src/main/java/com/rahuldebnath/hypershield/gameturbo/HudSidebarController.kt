@@ -84,6 +84,7 @@ data class HudLiveTelemetry(
 data class HudControlState(
     val isFpsPillVisible: Boolean = false,
     val lockHudPosition: Boolean = false,
+    val closeOrbOnOutsideTap: Boolean = false,
     val preset: FpsOverlayPreset = FpsOverlayPreset.MINI,
     val widthDp: Int = HyperShieldSettingsState.DEFAULT_OVERLAY_WIDTH_DP,
     val heightDp: Int = HyperShieldSettingsState.DEFAULT_OVERLAY_HEIGHT_DP,
@@ -108,6 +109,7 @@ data class HudControlState(
 interface HudControlCallbacks {
     fun onToggleFpsPillMidGame(enable: Boolean)
     fun onToggleLockHudPosition(locked: Boolean)
+    fun onToggleCloseOrbOnOutsideTap(closeOnOutside: Boolean)
     fun onCycleCallBlockTarget()
     fun onSelectPreset(preset: FpsOverlayPreset)
     fun onPreviewSizeAppearance(widthDp: Int, heightDp: Int, scale: Float, opacity: Float)
@@ -155,6 +157,7 @@ class HudSidebarController(
     private var shieldOrbController: ShieldOrbController? = null
     private var isOrbVisibleTarget: Boolean = false
     private var activeOrbMode: ShieldOrbMode = ShieldOrbMode.QUICK
+    private var closeOrbOnOutsideTap: Boolean = false
 
     private var panelView: FrameLayout? = null
     private var panelBackgroundDrawable: GradientDrawable? = null
@@ -202,6 +205,7 @@ class HudSidebarController(
     private var panelHeadroomValueView: TextView? = null
     private var fpsPillToggleButton: TextView? = null
     private var lockTouchToggleButton: TextView? = null
+    private var keepOpenToggleButton: TextView? = null
     private var callBlockCycleButton: TextView? = null
     private var dndToggleButton: TextView? = null
     private var brightnessLabelView: TextView? = null
@@ -257,6 +261,7 @@ class HudSidebarController(
 
     fun updateOrbConfig(config: ShieldOrbConfig) {
         activeOrbMode = config.mode
+        closeOrbOnOutsideTap = config.closeOrbOnOutsideTap
         ensureOrbController().updateConfig(config)
         updateHeaderModeToggleUi()
     }
@@ -555,6 +560,19 @@ class HudSidebarController(
                         btn.background = roundedChipDrawable(COLOR_RED, COLOR_RED, 11f)
                     }
                 }
+            }
+        }
+
+        keepOpenToggleButton?.let { btn ->
+            val keepOpen = !state.closeOrbOnOutsideTap
+            if (keepOpen) {
+                btn.text = "Keep Open: ON"
+                btn.setTextColor(COLOR_DARK_ON_ACCENT)
+                btn.background = roundedChipDrawable(COLOR_CYAN, COLOR_CYAN, 11f)
+            } else {
+                btn.text = "Keep Open: OFF"
+                btn.setTextColor(COLOR_TEXT_SECONDARY)
+                btn.background = roundedChipDrawable(COLOR_INNER_BG, COLOR_BORDER, 11f)
             }
         }
 
@@ -1062,8 +1080,12 @@ class HudSidebarController(
             elevation = dpToPx(6f).toFloat()
             setOnTouchListener { _, event ->
                 if (isPanelOpenState && event.action == MotionEvent.ACTION_OUTSIDE) {
-                    closePanel()
-                    true
+                    if (closeOrbOnOutsideTap) {
+                        closePanel()
+                        true
+                    } else {
+                        false
+                    }
                 } else {
                     false
                 }
@@ -1656,8 +1678,33 @@ class HudSidebarController(
         actionRow.addView(trimBtn)
         container.addView(actionRow)
 
+        container.addView(verticalSpacer(6f))
+        val utilityRow = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+            )
+        }
+        val keepOpenBtn = buildPillActionButton(
+            text = "Keep Open: ON",
+            onClick = {
+                val nextCloseOnOutside = !controlStateProvider().closeOrbOnOutsideTap
+                closeOrbOnOutsideTap = nextCloseOnOutside
+                callbacks?.onToggleCloseOrbOnOutsideTap(nextCloseOnOutside)
+                val keepOpen = !nextCloseOnOutside
+                announceInlineStatus(
+                    if (keepOpen) "Keep Open: ON" else "Close Outside: ON",
+                    if (keepOpen) COLOR_CYAN else COLOR_TEXT_SECONDARY,
+                )
+            },
+        )
+        keepOpenToggleButton = keepOpenBtn
+
         if (CallBlockerHelper.isSupported()) {
-            container.addView(verticalSpacer(6f))
+            keepOpenBtn.layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                marginEnd = dpToPx(4f)
+            }
             val callBlockBtn = buildPillActionButton(
                 text = "Call Block: OFF",
                 onClick = {
@@ -1670,10 +1717,22 @@ class HudSidebarController(
                     }
                     announceInlineStatus("Call: ${next.shortLabel}", accent)
                 },
-            )
+            ).apply {
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                    marginStart = dpToPx(4f)
+                }
+            }
             callBlockCycleButton = callBlockBtn
-            container.addView(callBlockBtn)
+            utilityRow.addView(keepOpenBtn)
+            utilityRow.addView(callBlockBtn)
+        } else {
+            keepOpenBtn.layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+            )
+            utilityRow.addView(keepOpenBtn)
         }
+        container.addView(utilityRow)
 
         container.addView(verticalSpacer(10f))
 
