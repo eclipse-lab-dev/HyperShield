@@ -143,7 +143,13 @@ class ShieldOrbController(
     private var lastArcClosedElapsedMs: Long = 0L
     private val arcSlotViews = mutableListOf<View>()
     private val arcSlotCircleHosts = mutableListOf<FrameLayout>()
+    private val arcSlotIconViews = mutableListOf<OrbActionIconView?>()
+    private val arcSlotLabelViews = mutableListOf<TextView>()
     private val arcSlotCentersRelPx = mutableListOf<Pair<Float, Float>>()
+    private val appIconCache = mutableMapOf<String, Drawable?>()
+    private val appLabelCache = mutableMapOf<String, String>()
+    private var arcBuiltForDockedLeft: Boolean? = null
+    private var arcBuiltAccentColor: Int = 0
     private var arcHudSwitchChip: TextView? = null
     private var arcHudChipCenterRelPx: Pair<Float, Float>? = null
     private var swipeHoveredSlotIndex: Int = HOVER_NONE
@@ -233,7 +239,7 @@ class ShieldOrbController(
         applyOrbAppearance(sizeChanged = sizeChanged)
         if (slotsOrAccentChanged) {
             arcSlotsDirty = true
-            if (isArcAdded) {
+            if (isArcOpenState && isArcAdded) {
                 rebuildArcContents()
             }
         }
@@ -314,9 +320,13 @@ class ShieldOrbController(
         wakeOrb(animate = true)
         cancelAutoTuck()
 
-        rebuildArcContents()
-
         val anchor = currentAnchor
+        if (needsArcRebuild(anchor.isDockedLeft)) {
+            rebuildArcContents()
+        } else {
+            refreshArcSlotVisualsInPlace()
+        }
+
         val screenW = getDisplayWidthPx()
         val screenH = getDisplayHeightPx()
         val arcW = dpToPx(ARC_WIDTH_DP)
@@ -332,38 +342,44 @@ class ShieldOrbController(
         }
 
         arcParams?.let { lp ->
-            lp.gravity = Gravity.START or Gravity.TOP
-            lp.width = arcW
-            lp.height = arcH
-            lp.x = targetX
-            lp.y = targetTop
-            try {
-                windowManager.updateViewLayout(root, lp)
-            } catch (_: Exception) {
-                // Safely ignore if detached
+            val targetGravity = Gravity.START or Gravity.TOP
+            if (lp.gravity != targetGravity || lp.width != arcW || lp.height != arcH || lp.x != targetX || lp.y != targetTop) {
+                lp.gravity = targetGravity
+                lp.width = arcW
+                lp.height = arcH
+                lp.x = targetX
+                lp.y = targetTop
+                try {
+                    windowManager.updateViewLayout(root, lp)
+                } catch (_: Exception) {
+                    // Safely ignore if detached
+                }
             }
         }
 
         val pivotY = (anchor.centerYOnScreenPx - targetTop).coerceIn(0, arcH).toFloat()
+        val slideOffsetPx = if (anchor.isDockedLeft) -dpToPx(MORPH_SLIDE_DP).toFloat() else dpToPx(MORPH_SLIDE_DP).toFloat()
         val gen = ++arcAnimGeneration
         isArcOpenState = true
         isArcClosing = false
 
-        root.animate().cancel()
+        root.animate().setListener(null).cancel()
         root.pivotX = if (anchor.isDockedLeft) 0f else arcW.toFloat()
         root.pivotY = pivotY
         root.visibility = View.VISIBLE
         root.alpha = 0f
         root.scaleX = MORPH_START_SCALE
         root.scaleY = MORPH_START_SCALE
+        root.translationX = slideOffsetPx
         root.setLayerType(View.LAYER_TYPE_HARDWARE, null)
 
         root.animate()
             .scaleX(1.0f)
             .scaleY(1.0f)
+            .translationX(0f)
             .alpha(1f)
             .setDuration(MORPH_OPEN_DURATION_MS)
-            .setInterpolator(MORPH_OPEN_INTERPOLATOR)
+            .setInterpolator(MORPH_INTERPOLATOR)
             .setListener(object : AnimatorListenerAdapter() {
                 override fun onAnimationEnd(animation: Animator) {
                     if (gen == arcAnimGeneration) {
@@ -378,6 +394,12 @@ class ShieldOrbController(
                 }
             })
             .start()
+    }
+
+    private fun closeQuickArcIfAutoClose() {
+        if (config.closeOrbOnOutsideTap) {
+            closeQuickArc()
+        }
     }
 
     fun closeQuickArc(onFinished: (() -> Unit)? = null) {
@@ -397,13 +419,14 @@ class ShieldOrbController(
         val arcW = root.width.takeIf { it > 0 } ?: dpToPx(ARC_WIDTH_DP)
         val lpY = arcParams?.y ?: 0
         val pivotY = (anchor.centerYOnScreenPx - lpY).coerceIn(0, dpToPx(ARC_HEIGHT_DP)).toFloat()
+        val slideOffsetPx = if (anchor.isDockedLeft) -dpToPx(MORPH_SLIDE_DP).toFloat() else dpToPx(MORPH_SLIDE_DP).toFloat()
 
         val gen = ++arcAnimGeneration
         isArcOpenState = false
         isArcClosing = true
         lastArcClosedElapsedMs = SystemClock.elapsedRealtime()
 
-        root.animate().cancel()
+        root.animate().setListener(null).cancel()
         root.pivotX = if (anchor.isDockedLeft) 0f else arcW.toFloat()
         root.pivotY = pivotY
         root.setLayerType(View.LAYER_TYPE_HARDWARE, null)
@@ -411,13 +434,15 @@ class ShieldOrbController(
         root.animate()
             .scaleX(MORPH_START_SCALE)
             .scaleY(MORPH_START_SCALE)
+            .translationX(slideOffsetPx)
             .alpha(0f)
             .setDuration(MORPH_CLOSE_DURATION_MS)
-            .setInterpolator(MORPH_CLOSE_INTERPOLATOR)
+            .setInterpolator(MORPH_INTERPOLATOR)
             .setListener(object : AnimatorListenerAdapter() {
                 override fun onAnimationEnd(animation: Animator) {
                     if (gen == arcAnimGeneration) {
                         root.setLayerType(View.LAYER_TYPE_NONE, null)
+                        root.translationX = 0f
                         root.visibility = View.GONE
                         isArcClosing = false
                         if (!callbacks.isAnyModePanelOpen()) {
@@ -450,11 +475,21 @@ class ShieldOrbController(
 
     fun refreshQuickArcState() {
         if (isArcOpenState) {
-            rebuildArcContents()
+            if (needsArcRebuild(isDockedLeft)) {
+                rebuildArcContents()
+            } else {
+                refreshArcSlotVisualsInPlace()
+            }
         } else {
             arcSlotsDirty = true
         }
     }
+
+    private fun needsArcRebuild(dockedLeft: Boolean): Boolean =
+        arcSlotsDirty ||
+            arcSlotViews.isEmpty() ||
+            arcBuiltForDockedLeft != dockedLeft ||
+            arcBuiltAccentColor != config.accent.colorInt
 
     fun onConfigurationChanged() {
         if (isArcOpenState) {
@@ -756,7 +791,7 @@ class ShieldOrbController(
                                         slot.type == ShieldOrbActionType.CYCLE_CALL_BLOCK ||
                                         slot.type == ShieldOrbActionType.TOGGLE_DND
                                     ) {
-                                        closeQuickArc()
+                                        closeQuickArcIfAutoClose()
                                     }
                                 }
                                 chosen == HOVER_HUD_CHIP -> {
@@ -764,7 +799,7 @@ class ShieldOrbController(
                                         callbacks.onSwitchToHudMode()
                                     }
                                 }
-                                else -> closeQuickArc()
+                                else -> closeQuickArcIfAutoClose()
                             }
                             scheduleAutoTuck()
                         } else if (moved) {
@@ -785,7 +820,7 @@ class ShieldOrbController(
                             swipeHoveredSlotIndex = HOVER_NONE
                             applyArcHoverVisuals(HOVER_NONE)
                             isSwipeSelecting = false
-                            closeQuickArc()
+                            closeQuickArcIfAutoClose()
                         } else if (moved) {
                             snapOrbToNearestEdge()
                         }
@@ -915,7 +950,7 @@ class ShieldOrbController(
         snapAnimator?.cancel()
         snapAnimator = ValueAnimator.ofInt(startX, targetX).apply {
             duration = EDGE_SNAP_DURATION_MS
-            interpolator = MORPH_OPEN_INTERPOLATOR
+            interpolator = MORPH_INTERPOLATOR
             addUpdateListener { anim ->
                 if (!isOrbAdded || orbWindowContainer !== container) return@addUpdateListener
                 lp.x = anim.animatedValue as Int
@@ -1206,6 +1241,8 @@ class ShieldOrbController(
         root.removeAllViews()
         arcSlotViews.clear()
         arcSlotCircleHosts.clear()
+        arcSlotIconViews.clear()
+        arcSlotLabelViews.clear()
         arcSlotCentersRelPx.clear()
         arcHudSwitchChip = null
         arcHudChipCenterRelPx = null
@@ -1216,6 +1253,8 @@ class ShieldOrbController(
         val accentColor = config.accent.colorInt
         val dockLeft = isDockedLeft
         val dir = if (dockLeft) 1f else -1f
+        arcBuiltForDockedLeft = dockLeft
+        arcBuiltAccentColor = accentColor
 
         // Virtual orb center sits outside the arc edge so the arc wraps around the orb cleanly
         val originOffsetOutsidePx = dpToPx((config.sizeDp / 2f) + ARC_ORB_GAP_DP)
@@ -1235,14 +1274,16 @@ class ShieldOrbController(
             val leftPx = (centerX - slotItemW / 2f).roundToInt().coerceIn(0, (arcW - slotItemW).coerceAtLeast(0))
             val topPx = (centerY - slotItemH / 2f).roundToInt().coerceIn(0, (arcH - slotItemH).coerceAtLeast(0))
 
-            val (itemView, circleHost) = buildArcSlotButton(slot, accentColor, slotItemW)
-            itemView.layoutParams = FrameLayout.LayoutParams(slotItemW, slotItemH).apply {
+            val built = buildArcSlotButton(slot, accentColor, slotItemW)
+            built.container.layoutParams = FrameLayout.LayoutParams(slotItemW, slotItemH).apply {
                 leftMargin = leftPx
                 topMargin = topPx
             }
-            root.addView(itemView)
-            arcSlotViews.add(itemView)
-            arcSlotCircleHosts.add(circleHost)
+            root.addView(built.container)
+            arcSlotViews.add(built.container)
+            arcSlotCircleHosts.add(built.circleHost)
+            arcSlotIconViews.add(built.iconView)
+            arcSlotLabelViews.add(built.labelView)
             arcSlotCentersRelPx.add((leftPx + slotItemW / 2f) to (topPx + dpToPx(21f).toFloat()))
         }
 
@@ -1281,11 +1322,47 @@ class ShieldOrbController(
         root.addView(hudChip)
     }
 
+    private fun refreshArcSlotVisualsInPlace() {
+        val accentColor = config.accent.colorInt
+        val slots = config.slots.ifEmpty { HyperShieldSettingsState.DEFAULT_SHIELD_ORB_SLOTS }
+        val strokeInactive = Color.parseColor("#3DFFFFFF")
+        for (i in arcSlotCircleHosts.indices) {
+            val slot = slots.getOrNull(i) ?: continue
+            val isActive = isSlotCurrentlyActive(slot.type)
+            val host = arcSlotCircleHosts[i]
+            (host.background as? GradientDrawable)?.apply {
+                setColor(if (isActive) withAlpha(accentColor, 0.26f) else COLOR_ORB_GLASS_BG)
+                setStroke(
+                    dpToPx(if (isActive) 1.4f else 1.0f),
+                    if (isActive) accentColor else strokeInactive,
+                )
+            }
+            val iconColor = if (isActive) accentColor else COLOR_TEXT_PRIMARY
+            arcSlotIconViews.getOrNull(i)?.updateTintColor(iconColor)
+            val labelView = arcSlotLabelViews.getOrNull(i) ?: continue
+            if (slot.type != ShieldOrbActionType.APP || slot.appPackage.isBlank()) {
+                val nextLabel = resolveSlotShortLabel(slot.type)
+                if (labelView.text != nextLabel) {
+                    labelView.text = nextLabel
+                    arcSlotViews.getOrNull(i)?.contentDescription = nextLabel
+                }
+            }
+            labelView.setTextColor(if (isActive) accentColor else COLOR_TEXT_PRIMARY)
+        }
+    }
+
+    private data class BuiltArcSlot(
+        val container: LinearLayout,
+        val circleHost: FrameLayout,
+        val iconView: OrbActionIconView?,
+        val labelView: TextView,
+    )
+
     private fun buildArcSlotButton(
         slot: ShieldOrbSlot,
         accentColor: Int,
         containerWidthPx: Int,
-    ): Pair<LinearLayout, FrameLayout> {
+    ): BuiltArcSlot {
         val isActive = isSlotCurrentlyActive(slot.type)
         val circleSizePx = dpToPx(42f)
         val circleBg = GradientDrawable().apply {
@@ -1301,17 +1378,14 @@ class ShieldOrbController(
             background = circleBg
             elevation = dpToPx(5f).toFloat()
             clipToOutline = true
-            outlineProvider = object : ViewOutlineProvider() {
-                override fun getOutline(view: View, outline: Outline) {
-                    outline.setOval(0, 0, view.width, view.height)
-                }
-            }
+            outlineProvider = ovalOutlineProvider
             layoutParams = LinearLayout.LayoutParams(circleSizePx, circleSizePx).apply {
                 gravity = Gravity.CENTER_HORIZONTAL
             }
         }
 
         val labelText: String
+        var iconView: OrbActionIconView? = null
         if (slot.type == ShieldOrbActionType.APP && slot.appPackage.isNotBlank()) {
             val loadedIcon = loadAppIcon(slot.appPackage)
             val appName = loadAppLabel(slot.appPackage)
@@ -1329,12 +1403,14 @@ class ShieldOrbController(
                 }
                 circleHost.addView(img)
             } else {
-                circleHost.addView(buildGlyphView(ShieldOrbActionType.APP, if (isActive) accentColor else COLOR_TEXT_PRIMARY))
+                iconView = buildGlyphView(ShieldOrbActionType.APP, if (isActive) accentColor else COLOR_TEXT_PRIMARY)
+                circleHost.addView(iconView)
             }
         } else {
             labelText = resolveSlotShortLabel(slot.type)
             val iconColor = if (isActive) accentColor else COLOR_TEXT_PRIMARY
-            circleHost.addView(buildGlyphView(slot.type, iconColor))
+            iconView = buildGlyphView(slot.type, iconColor)
+            circleHost.addView(iconView)
         }
 
         val labelView = TextView(context).apply {
@@ -1373,7 +1449,7 @@ class ShieldOrbController(
                 executeOrbSlotAction(slot)
             }
         }
-        return container to circleHost
+        return BuiltArcSlot(container, circleHost, iconView, labelView)
     }
 
     private fun findHoveredArcSlot(rawX: Float, rawY: Float, hitRadiusPx: Float): Int {
@@ -1500,7 +1576,7 @@ class ShieldOrbController(
     private fun executeOrbSlotAction(slot: ShieldOrbSlot) {
         when (slot.type) {
             ShieldOrbActionType.HOME -> {
-                closeQuickArc()
+                closeQuickArcIfAutoClose()
                 try {
                     val homeIntent = Intent(Intent.ACTION_MAIN).apply {
                         addCategory(Intent.CATEGORY_HOME)
@@ -1512,7 +1588,7 @@ class ShieldOrbController(
                 }
             }
             ShieldOrbActionType.APP -> {
-                closeQuickArc()
+                closeQuickArcIfAutoClose()
                 val pkg = slot.appPackage.trim()
                 if (pkg.isEmpty()) {
                     Toast.makeText(context, "Assign an app in Shield Orb settings", Toast.LENGTH_SHORT).show()
@@ -1535,7 +1611,7 @@ class ShieldOrbController(
                 toggleTorch()
             }
             ShieldOrbActionType.VOLUME -> {
-                closeQuickArc()
+                closeQuickArcIfAutoClose()
                 try {
                     val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
                     audioManager?.adjustStreamVolume(
@@ -1548,7 +1624,7 @@ class ShieldOrbController(
                 }
             }
             ShieldOrbActionType.WIFI_SETTINGS -> {
-                closeQuickArc()
+                closeQuickArcIfAutoClose()
                 try {
                     val wifiIntent = Intent(Settings.ACTION_WIFI_SETTINGS).apply {
                         addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
@@ -1592,7 +1668,7 @@ class ShieldOrbController(
             }
             ShieldOrbActionType.TRIM_RAM -> {
                 callbacks.onTrimRam()
-                closeQuickArc()
+                closeQuickArcIfAutoClose()
             }
             ShieldOrbActionType.TOGGLE_DND -> {
                 callbacks.onToggleDnd()
@@ -1661,19 +1737,25 @@ class ShieldOrbController(
         isTorchCallbackRegistered = false
     }
 
-    private fun loadAppIcon(pkg: String): Drawable? = try {
-        context.packageManager.getApplicationIcon(pkg)
-    } catch (_: Throwable) {
-        null
-    }
+    private fun loadAppIcon(pkg: String): Drawable? =
+        appIconCache.getOrPut(pkg) {
+            try {
+                context.packageManager.getApplicationIcon(pkg)
+            } catch (_: Throwable) {
+                null
+            }
+        }
 
-    private fun loadAppLabel(pkg: String): String = try {
-        val pm = context.packageManager
-        val appInfo = pm.getApplicationInfo(pkg, 0)
-        pm.getApplicationLabel(appInfo).toString().trim().ifEmpty { pkg.substringAfterLast('.') }
-    } catch (_: Throwable) {
-        pkg.substringAfterLast('.').ifEmpty { "App" }
-    }
+    private fun loadAppLabel(pkg: String): String =
+        appLabelCache.getOrPut(pkg) {
+            try {
+                val pm = context.packageManager
+                val appInfo = pm.getApplicationInfo(pkg, 0)
+                pm.getApplicationLabel(appInfo).toString().trim().ifEmpty { pkg.substringAfterLast('.') }
+            } catch (_: Throwable) {
+                pkg.substringAfterLast('.').ifEmpty { "App" }
+            }
+        }
 
     private fun animateQuickTap(view: View) {
         view.animate().cancel()
@@ -1843,7 +1925,7 @@ class ShieldOrbController(
     private class OrbActionIconView(
         context: Context,
         private val actionType: ShieldOrbActionType,
-        private val tintColor: Int,
+        private var tintColor: Int,
     ) : View(context) {
 
         private val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -1857,6 +1939,15 @@ class ShieldOrbController(
             color = tintColor
         }
         private val path = Path()
+
+        fun updateTintColor(nextColor: Int) {
+            if (tintColor != nextColor) {
+                tintColor = nextColor
+                strokePaint.color = nextColor
+                fillPaint.color = nextColor
+                invalidate()
+            }
+        }
 
         override fun onDraw(canvas: Canvas) {
             super.onDraw(canvas)
@@ -1992,9 +2083,10 @@ class ShieldOrbController(
         private const val HOVER_HUD_CHIP = -2
         private const val SWIPE_LONG_PRESS_DRAG_MS = 320L
 
-        private const val MORPH_START_SCALE = 0.15f
-        private const val MORPH_OPEN_DURATION_MS = 230L
-        private const val MORPH_CLOSE_DURATION_MS = 180L
+        private const val MORPH_START_SCALE = 0.72f
+        private const val MORPH_SLIDE_DP = 14f
+        private const val MORPH_OPEN_DURATION_MS = 165L
+        private const val MORPH_CLOSE_DURATION_MS = 130L
         private const val EDGE_SNAP_DURATION_MS = 200L
         private const val TUCK_ANIM_DURATION_MS = 200L
         private const val WAKE_ANIM_DURATION_MS = 160L
@@ -2006,8 +2098,7 @@ class ShieldOrbController(
         private const val CRESCENT_CORNER_RADIUS_DP = 22f
         private const val MIN_CRESCENT_ALPHA = 0.55f
 
-        private val MORPH_OPEN_INTERPOLATOR = PathInterpolator(0.22f, 1.08f, 0.36f, 1f)
-        private val MORPH_CLOSE_INTERPOLATOR = PathInterpolator(0.4f, 0f, 1f, 1f)
+        private val MORPH_INTERPOLATOR = PathInterpolator(0.2f, 0.9f, 0.2f, 1f)
         private val CRESCENT_EASE_INTERPOLATOR = PathInterpolator(0.22f, 1f, 0.36f, 1f)
 
         private val COLOR_ORB_GLASS_BG = Color.parseColor("#C2141417")

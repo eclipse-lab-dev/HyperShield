@@ -1,6 +1,6 @@
 {
-  "latestVersion": "2.1.4",
-  "latestVersionCode": 39,
-  "releaseNotes": "HyperShield v2.1.4: Fixed Shield Orb 3-second idle tuck timer being repeatedly reset by background visibility polls so it reliably shrinks into a sleek 14dp x 44dp translucent half-pill edge crescent",
-  "downloadUrl": "https://github.com/eclipse-lab-dev/HyperShield/releases/latest/download/HyperShield-v2.1.4.apk"
+  "latestVersion": "2.1.5",
+  "latestVersionCode": 40,
+  "releaseNotes": "HyperShield v2.1.5: Made Keep Open a true lock across Quick Arc shortcuts and HUD Panel actions, and upgraded Shield Orb, Quick Arc, and HUD Panel animations to pre-inflated GPU-only 120fps motion",
+  "downloadUrl": "https://github.com/eclipse-lab-dev/HyperShield/releases/latest/download/HyperShield-v2.1.5.apk"
 }

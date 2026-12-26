@@ -836,14 +836,17 @@ class HudSidebarController(
             (screenW - anchor.edgeMarginPx - anchor.orbSizePx - dpToPx(8f) - panelW).coerceAtLeast(0)
         }
 
-        lp.gravity = Gravity.START or Gravity.TOP
-        lp.width = panelW
-        lp.x = targetX
-        lp.y = targetTop
-        try {
-            windowManager.updateViewLayout(panel, lp)
-        } catch (_: Exception) {
-            // Safely ignore if detached
+        val targetGravity = Gravity.START or Gravity.TOP
+        if (lp.gravity != targetGravity || lp.width != panelW || lp.x != targetX || lp.y != targetTop) {
+            lp.gravity = targetGravity
+            lp.width = panelW
+            lp.x = targetX
+            lp.y = targetTop
+            try {
+                windowManager.updateViewLayout(panel, lp)
+            } catch (_: Exception) {
+                // Safely ignore if detached
+            }
         }
 
         val pivotX = if (anchor.isDockedLeft) 0f else panelW.toFloat()
@@ -867,21 +870,25 @@ class HudSidebarController(
         updateLiveMetrics(latestTelemetry)
 
         val (pivotX, pivotY) = positionPanelWindowForAnchor(panel, lp)
-        panel.animate().cancel()
+        val anchor = ensureOrbController().currentAnchor
+        val slideOffsetPx = if (anchor.isDockedLeft) -dpToPx(MORPH_SLIDE_DP).toFloat() else dpToPx(MORPH_SLIDE_DP).toFloat()
+        panel.animate().setListener(null).cancel()
         panel.pivotX = pivotX
         panel.pivotY = pivotY
         panel.visibility = View.VISIBLE
         panel.alpha = 0f
         panel.scaleX = MORPH_START_SCALE
         panel.scaleY = MORPH_START_SCALE
+        panel.translationX = slideOffsetPx
         panel.setLayerType(View.LAYER_TYPE_HARDWARE, null)
 
         panel.animate()
             .scaleX(1.0f)
             .scaleY(1.0f)
+            .translationX(0f)
             .alpha(1f)
             .setDuration(MORPH_OPEN_DURATION_MS)
-            .setInterpolator(MORPH_OPEN_INTERPOLATOR)
+            .setInterpolator(MORPH_INTERPOLATOR)
             .setListener(object : AnimatorListenerAdapter() {
                 override fun onAnimationEnd(animation: Animator) {
                     if (gen == panelAnimGeneration) {
@@ -905,8 +912,14 @@ class HudSidebarController(
 
         onPanelOpenChanged(true)
 
-        // Defer all live system/telemetry queries until after the 230ms scale-morph completes
+        // Defer all live system/telemetry queries until after the 165ms scale-morph completes
         mainHandler.postDelayed(deferredRefreshRunnable, DEFERRED_REFRESH_DELAY_MS)
+    }
+
+    private fun closePanelIfAutoClose() {
+        if (closeOrbOnOutsideTap) {
+            closePanel()
+        }
     }
 
     fun closePanel(onFinished: (() -> Unit)? = null) {
@@ -933,21 +946,24 @@ class HudSidebarController(
         val panelW = panel.width.takeIf { it > 0 } ?: dpToPx(PANEL_WIDTH_DP)
         val lpY = panelParams?.y ?: 0
         val panelH = panel.height.takeIf { it > 0 } ?: dpToPx(420f)
+        val slideOffsetPx = if (anchor.isDockedLeft) -dpToPx(MORPH_SLIDE_DP).toFloat() else dpToPx(MORPH_SLIDE_DP).toFloat()
         panel.pivotX = if (anchor.isDockedLeft) 0f else panelW.toFloat()
         panel.pivotY = (anchor.centerYOnScreenPx - lpY).coerceIn(0, panelH).toFloat()
 
-        panel.animate().cancel()
+        panel.animate().setListener(null).cancel()
         panel.setLayerType(View.LAYER_TYPE_HARDWARE, null)
         panel.animate()
             .scaleX(MORPH_START_SCALE)
             .scaleY(MORPH_START_SCALE)
+            .translationX(slideOffsetPx)
             .alpha(0f)
             .setDuration(MORPH_CLOSE_DURATION_MS)
-            .setInterpolator(MORPH_CLOSE_INTERPOLATOR)
+            .setInterpolator(MORPH_INTERPOLATOR)
             .setListener(object : AnimatorListenerAdapter() {
                 override fun onAnimationEnd(animation: Animator) {
                     if (gen == panelAnimGeneration) {
                         panel.setLayerType(View.LAYER_TYPE_NONE, null)
+                        panel.translationX = 0f
                         panel.visibility = View.GONE
                         isPanelClosing = false
                         onPanelOpenChanged(false)
@@ -1947,7 +1963,7 @@ class HudSidebarController(
         val openDevOptionsBtn = buildPillActionButton(
             text = "Open Developer Options",
             onClick = {
-                closePanel()
+                closePanelIfAutoClose()
                 DeveloperTweaksHelper.openDeveloperOptions(context)
             },
         ).apply {
@@ -1973,7 +1989,7 @@ class HudSidebarController(
         val enableDevBtn = buildPillActionButton(
             text = "Enable Developer Mode (Open Settings)",
             onClick = {
-                closePanel()
+                closePanelIfAutoClose()
                 DeveloperTweaksHelper.openEnableDeveloperModeSettings(context)
             },
         ).apply {
@@ -2276,7 +2292,7 @@ class HudSidebarController(
             val result = DeveloperTweaksHelper.applyAnimationSpeed(context, option)
             refreshDevMultiWindowUi()
             if (result.outcome == PowerTweakApplyOutcome.NEEDS_FALLBACK_SETTINGS) {
-                closePanel()
+                closePanelIfAutoClose()
                 DeveloperTweaksHelper.openDeveloperOptions(context)
             } else {
                 announceInlineStatus("Anim: ${option.label}", COLOR_CYAN)
@@ -2292,7 +2308,7 @@ class HudSidebarController(
                     mainHandler.post {
                         refreshDevMultiWindowUi()
                         if (result.outcome == PowerTweakApplyOutcome.NEEDS_FALLBACK_SETTINGS) {
-                            closePanel()
+                            closePanelIfAutoClose()
                             DeveloperTweaksHelper.openDeveloperOptions(context)
                         } else {
                             announceInlineStatus("Anim: ${option.label}", COLOR_CYAN)
@@ -2306,7 +2322,7 @@ class HudSidebarController(
             return
         }
 
-        closePanel()
+        closePanelIfAutoClose()
         DeveloperTweaksHelper.openDeveloperOptions(context)
         Toast.makeText(
             context,
@@ -2320,7 +2336,7 @@ class HudSidebarController(
             val result = DeveloperTweaksHelper.applyRefreshRateLock(context, option)
             refreshDevMultiWindowUi()
             if (result.outcome == PowerTweakApplyOutcome.NEEDS_FALLBACK_SETTINGS) {
-                closePanel()
+                closePanelIfAutoClose()
                 DeveloperTweaksHelper.openRefreshRateFallbackSettings(context)
             } else {
                 announceInlineStatus("Hz: ${option.label}", COLOR_EMERALD)
@@ -2336,7 +2352,7 @@ class HudSidebarController(
                     mainHandler.post {
                         refreshDevMultiWindowUi()
                         if (result.outcome == PowerTweakApplyOutcome.NEEDS_FALLBACK_SETTINGS) {
-                            closePanel()
+                            closePanelIfAutoClose()
                             DeveloperTweaksHelper.openRefreshRateFallbackSettings(context)
                         } else {
                             announceInlineStatus("Hz: ${option.label}", COLOR_EMERALD)
@@ -2350,7 +2366,7 @@ class HudSidebarController(
             return
         }
 
-        closePanel()
+        closePanelIfAutoClose()
         DeveloperTweaksHelper.openRefreshRateFallbackSettings(context)
         Toast.makeText(
             context,
@@ -2376,7 +2392,7 @@ class HudSidebarController(
             val result = DeveloperTweaksHelper.applyPrivateDns(context, preset, savedCustomDns)
             refreshDevMultiWindowUi()
             if (result.outcome == PowerTweakApplyOutcome.NEEDS_FALLBACK_SETTINGS) {
-                closePanel()
+                closePanelIfAutoClose()
                 DeveloperTweaksHelper.openPrivateDnsSettings(context)
             } else if (result.isSuccess) {
                 announceInlineStatus("DNS: ${preset.shortLabel}", COLOR_CYAN)
@@ -2392,7 +2408,7 @@ class HudSidebarController(
                     mainHandler.post {
                         refreshDevMultiWindowUi()
                         if (result.outcome == PowerTweakApplyOutcome.NEEDS_FALLBACK_SETTINGS) {
-                            closePanel()
+                            closePanelIfAutoClose()
                             DeveloperTweaksHelper.openPrivateDnsSettings(context)
                         } else if (result.isSuccess) {
                             announceInlineStatus("DNS: ${preset.shortLabel}", COLOR_CYAN)
@@ -2406,7 +2422,7 @@ class HudSidebarController(
             return
         }
 
-        closePanel()
+        closePanelIfAutoClose()
         DeveloperTweaksHelper.openPrivateDnsSettings(context)
         Toast.makeText(
             context,
@@ -2466,7 +2482,7 @@ class HudSidebarController(
         }
 
         // Priority 3 (Neither granted — open Developer Options with helpful 1-time grant hint)
-        closePanel()
+        closePanelIfAutoClose()
         DeveloperTweaksHelper.openDeveloperOptions(context)
         Toast.makeText(
             context,
@@ -3237,7 +3253,7 @@ class HudSidebarController(
                 "Grant Do Not Disturb access to toggle DND from HUD",
                 Toast.LENGTH_SHORT,
             ).show()
-            closePanel()
+            closePanelIfAutoClose()
             return
         }
         val currentlyOn = nm.currentInterruptionFilter != NotificationManager.INTERRUPTION_FILTER_ALL
@@ -3399,7 +3415,7 @@ class HudSidebarController(
                 "Allow 'Modify system settings' to control brightness from HUD",
                 Toast.LENGTH_SHORT,
             ).show()
-            closePanel()
+            closePanelIfAutoClose()
         } catch (_: Exception) {
             // Ignore if settings unavailable
         }
@@ -3482,14 +3498,14 @@ class HudSidebarController(
 
     companion object {
         private const val PANEL_WIDTH_DP = 296f
-        private const val MORPH_START_SCALE = 0.15f
-        private const val MORPH_OPEN_DURATION_MS = 230L
-        private const val MORPH_CLOSE_DURATION_MS = 180L
+        private const val MORPH_START_SCALE = 0.72f
+        private const val MORPH_SLIDE_DP = 14f
+        private const val MORPH_OPEN_DURATION_MS = 165L
+        private const val MORPH_CLOSE_DURATION_MS = 130L
         private const val BRIGHTNESS_MIN_RAW = 10
         private const val BRIGHTNESS_MAX_RAW = 255
-        private const val DEFERRED_REFRESH_DELAY_MS = 220L
-        private val MORPH_OPEN_INTERPOLATOR = PathInterpolator(0.22f, 1.08f, 0.36f, 1f)
-        private val MORPH_CLOSE_INTERPOLATOR = PathInterpolator(0.4f, 0f, 1f, 1f)
+        private const val DEFERRED_REFRESH_DELAY_MS = 180L
+        private val MORPH_INTERPOLATOR = PathInterpolator(0.2f, 0.9f, 0.2f, 1f)
 
         private val COLOR_PANEL_BG = Color.parseColor("#D40E0E11")
         private val COLOR_PANEL_BORDER = Color.parseColor("#2BFFFFFF")
