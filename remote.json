@@ -1,6 +1,6 @@
 {
-  "latestVersion": "2.1.5",
-  "latestVersionCode": 40,
-  "releaseNotes": "HyperShield v2.1.5: Made Keep Open a true lock across Quick Arc shortcuts and HUD Panel actions, and upgraded Shield Orb, Quick Arc, and HUD Panel animations to pre-inflated GPU-only 120fps motion",
-  "downloadUrl": "https://github.com/eclipse-lab-dev/HyperShield/releases/latest/download/HyperShield-v2.1.5.apk"
+  "latestVersion": "2.2.0",
+  "latestVersionCode": 41,
+  "releaseNotes": "HyperShield v2.2.0: Glowing sRGB + Love Glow Liquid Glass UI overhaul — new Bento Grid Home with Health Gauge Ring, Dual Liquid-Glass Battery & Storage Tanks, FPS Turbo Waveform Deck & Active Modules Carousel, and upgraded frosted glass glow across Floating HUD, FPS Pill & Shield Orb",
+  "downloadUrl": "https://github.com/eclipse-lab-dev/HyperShield/releases/latest/download/HyperShield-v2.2.0.apk"
 }

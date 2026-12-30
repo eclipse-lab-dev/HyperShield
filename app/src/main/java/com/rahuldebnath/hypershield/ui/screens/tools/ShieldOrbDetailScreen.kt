@@ -1491,7 +1491,7 @@ private fun ShieldOrbHiddenAppsDialog(
                                         colors = CheckboxDefaults.colors(
                                             checkedColor = accentColor,
                                             uncheckedColor = TextSecondary,
-                                            checkmarkColor = if (accentColor == Color(0xFFF5F5F7)) TextOnAccent else Color.White,
+                                            checkmarkColor = if (accentColor == Color(0xFFF5F5F7) || accentColor == Color(0xFF38E8FF)) TextOnAccent else Color.White,
                                         ),
                                     )
                                 }

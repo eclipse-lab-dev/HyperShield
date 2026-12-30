@@ -100,7 +100,7 @@ enum class BatteryDetailScreen {
     LIVE_CHARGING_CAPSULE,
 }
 
-private val GraphTroughBg = Color(0xCC070709)
+private val GraphTroughBg = Color(0xCC091326)
 
 @Composable
 fun BatteryCurveDetailScreen(

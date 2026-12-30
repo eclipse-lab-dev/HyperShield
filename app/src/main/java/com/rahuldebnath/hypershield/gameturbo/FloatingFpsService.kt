@@ -3251,16 +3251,16 @@ class FloatingFpsService : Service() {
         const val EXTRA_CUSTOM_PRIVATE_DNS = "extra_custom_private_dns"
         const val EXTRA_CALL_BLOCK_TARGET = "extra_call_block_target"
 
-        private val COLOR_OVERLAY_BG_TOP = Color.parseColor("#C918181B")
-        private val COLOR_OVERLAY_BG_BOTTOM = Color.parseColor("#D609090B")
-        private val COLOR_EMERALD = Color.parseColor("#34D399")
+        private val COLOR_OVERLAY_BG_TOP = Color.parseColor("#CC162642")
+        private val COLOR_OVERLAY_BG_BOTTOM = Color.parseColor("#D90B1426")
+        private val COLOR_EMERALD = Color.parseColor("#34E89E")
         private val COLOR_AMBER = Color.parseColor("#FBBF24")
         private val COLOR_TEMP_GOLD = Color.parseColor("#FBBF24")
-        private val COLOR_FRAME_CYAN = Color.parseColor("#F5F5F7")
-        private val COLOR_TEXT_MUTED = Color.parseColor("#A1A1AA")
-        private val COLOR_RED = Color.parseColor("#F87171")
-        private val COLOR_CORAL_RED = Color.parseColor("#F87171")
-        private val COLOR_BORDER_NORMAL = Color.parseColor("#3DFFFFFF")
+        private val COLOR_FRAME_CYAN = Color.parseColor("#38E8FF")
+        private val COLOR_TEXT_MUTED = Color.parseColor("#A8B8D3")
+        private val COLOR_RED = Color.parseColor("#FB7185")
+        private val COLOR_CORAL_RED = Color.parseColor("#FB7185")
+        private val COLOR_BORDER_NORMAL = Color.parseColor("#6638E8FF")
 
         val isServiceRunning = AtomicBoolean(false)
 

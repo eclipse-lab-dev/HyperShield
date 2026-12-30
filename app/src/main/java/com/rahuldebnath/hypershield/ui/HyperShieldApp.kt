@@ -358,6 +358,8 @@ fun HyperShieldApp(
                                 highRiskAppCount = highRiskAppCount,
                                 installedAppCount = installedAppCount,
                                 armedGamesCount = armedGamesCount,
+                                isFpsRunning = isFpsRunning,
+                                latestVersionLabel = updateInfo?.latestVersion ?: "",
                                 onOptimizeClick = { viewModel.runOptimizeScan() },
                                 onQuickToolClick = { dest ->
                                     when (dest) {
@@ -408,8 +410,11 @@ fun HyperShieldApp(
                                 chargerTestState = chargerSpeedTestState,
                                 deviceInfo = deviceInfo,
                                 ram = ram,
+                                storage = storage,
+                                cleanableTotalBytes = cleanableTotalBytes,
                                 isPowerSaveMode = isPowerSaveMode,
                                 settings = settings,
+                                onOpenCleaner = { navigateToTopTab(ROUTE_CLEANER) },
                                 onStartChargerTest = { viewModel.startChargerSpeedTest() },
                                 onStopChargerTest = { viewModel.stopChargerSpeedTest() },
                                 onToggleSmartChargeAlarm = { viewModel.setSmartChargeAlarmEnabled(it) },
@@ -586,20 +591,20 @@ private fun FloatingGlassBottomNavBar(
             .fillMaxWidth()
             .widthIn(max = 520.dp)
             .shadow(
-                elevation = 16.dp,
+                elevation = 18.dp,
                 shape = barShape,
-                ambientColor = Color(0xB3000000),
-                spotColor = Color(0x2EFFFFFF),
+                ambientColor = HyperCyan.copy(alpha = 0.25f),
+                spotColor = Color(0x55A855F7),
             )
             .clip(barShape)
             .background(
                 Brush.verticalGradient(
-                    colors = listOf(Color(0xC21C1C20), Color(0xD90A0A0C)),
+                    colors = listOf(Color(0xD414213B), Color(0xE00A1121)),
                 ),
             )
             .border(
                 width = 1.dp,
-                brush = Brush.verticalGradient(
+                brush = Brush.horizontalGradient(
                     colors = listOf(GlassRimTop, ObsidianBorder, GlassRimBottom),
                 ),
                 shape = barShape,
@@ -625,10 +630,13 @@ private fun FloatingGlassBottomNavBar(
                                 Modifier
                                     .background(
                                         Brush.verticalGradient(
-                                            colors = listOf(Color(0x2BFFFFFF), Color(0x14FFFFFF)),
+                                            colors = listOf(
+                                                HyperCyan.copy(alpha = 0.26f),
+                                                Color(0x1F60A5FA),
+                                            ),
                                         ),
                                     )
-                                    .border(1.dp, Color(0x3BFFFFFF), itemShape)
+                                    .border(1.dp, HyperCyan.copy(alpha = 0.58f), itemShape)
                             } else {
                                 Modifier.background(Color.Transparent)
                             },
@@ -645,7 +653,7 @@ private fun FloatingGlassBottomNavBar(
                         Icon(
                             imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
                             contentDescription = label,
-                            tint = if (selected) TextPrimary else TextSecondary,
+                            tint = if (selected) HyperCyan else TextSecondary,
                             modifier = Modifier.size(20.dp),
                         )
                         Text(

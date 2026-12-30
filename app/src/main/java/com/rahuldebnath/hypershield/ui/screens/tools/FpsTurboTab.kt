@@ -6,7 +6,12 @@ import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -18,6 +23,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Bolt
@@ -43,10 +50,21 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -67,7 +85,6 @@ import com.rahuldebnath.hypershield.hardware.InstalledAppEntry
 import com.rahuldebnath.hypershield.ui.PermissionSnapshot
 import com.rahuldebnath.hypershield.ui.components.GlassOptionCard
 import com.rahuldebnath.hypershield.ui.components.LiquidGlassCard
-import com.rahuldebnath.hypershield.ui.components.ObsidianInnerSurface
 import com.rahuldebnath.hypershield.ui.components.SectionHeader
 import com.rahuldebnath.hypershield.ui.components.StatusPill
 import com.rahuldebnath.hypershield.ui.theme.HyperAmber
@@ -75,7 +92,10 @@ import com.rahuldebnath.hypershield.ui.theme.HyperBlue
 import com.rahuldebnath.hypershield.ui.theme.HyperCyan
 import com.rahuldebnath.hypershield.ui.theme.HyperEmerald
 import com.rahuldebnath.hypershield.ui.theme.HyperIndigo
+import com.rahuldebnath.hypershield.ui.theme.HyperLoveGlow
 import com.rahuldebnath.hypershield.ui.theme.HyperRed
+import com.rahuldebnath.hypershield.ui.theme.JetBrainsMonoFontFamily
+import com.rahuldebnath.hypershield.ui.theme.ObsidianBorder
 import com.rahuldebnath.hypershield.ui.theme.TextPrimary
 import com.rahuldebnath.hypershield.ui.theme.TextSecondary
 import kotlin.math.roundToInt
@@ -410,11 +430,11 @@ fun FpsTurboTab(
             }
         }
 
-        // Master HUD Status Hero Card
+        // 1. Live Telemetry Waveform Deck Hero Card
         item {
             LiquidGlassCard(
-                accentGlowColor = if (isFpsServiceRunning) HyperCyan else null,
-                contentPadding = 18.dp,
+                accentGlowColor = if (isFpsServiceRunning) HyperEmerald else HyperCyan,
+                contentPadding = 16.dp,
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -423,62 +443,243 @@ fun FpsTurboTab(
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "Game HUD Engine",
-                            style = MaterialTheme.typography.titleMedium,
-                            color = TextPrimary,
-                            fontWeight = FontWeight.Bold,
+                            text = "${deviceInfo.refreshRateHz} Hz",
+                            style = MaterialTheme.typography.displayMedium.copy(
+                                fontFamily = JetBrainsMonoFontFamily,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 36.sp,
+                            ),
+                            color = HyperCyan,
                         )
                         Text(
-                            text = "Zero-root Display FPS • ${deviceInfo.refreshRateHz}Hz Panel",
-                            style = MaterialTheme.typography.bodySmall,
+                            text = if (isFpsServiceRunning) {
+                                "HUD ACTIVE • ${if (settings.shizukuProMode) "SHIZUKU PRO" else "ZERO-ROOT"}"
+                            } else {
+                                "PANEL READY • $armedGamesCount ARMED"
+                            },
+                            style = MaterialTheme.typography.labelSmall,
                             color = TextSecondary,
                         )
                     }
-                    Spacer(modifier = Modifier.width(8.dp))
-                    StatusPill(
-                        text = if (isFpsServiceRunning) "ACTIVE" else "STANDBY",
-                        accentColor = if (isFpsServiceRunning) HyperEmerald else TextSecondary,
-                    )
+
+                    // Dual sRGB + Love Glow Status Ring (Real Panel/Modules Readiness)
+                    val activeModulesCount = listOf(
+                        settings.fpsAlwaysShow || settings.fpsAutoGamesOnly,
+                        settings.sidebarAlwaysShow || settings.sidebarAutoGamesOnly,
+                        settings.crosshairEnabled,
+                        settings.thermalAlertEnabled,
+                        settings.callBlockTarget != CallBlockTarget.OFF || settings.autoBlockCallsInGames,
+                    ).count { it }
+
+                    Box(
+                        modifier = Modifier.size(92.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Canvas(modifier = Modifier.fillMaxSize()) {
+                            val outerStroke = 7.dp.toPx()
+                            val innerStroke = 5.dp.toPx()
+                            val outerSize = size.minDimension - outerStroke
+                            val innerSize = outerSize - 18.dp.toPx()
+                            val outerTL = Offset((size.width - outerSize) / 2f, (size.height - outerSize) / 2f)
+                            val innerTL = Offset((size.width - innerSize) / 2f, (size.height - innerSize) / 2f)
+
+                            drawArc(
+                                color = ObsidianBorder,
+                                startAngle = -90f,
+                                sweepAngle = 360f,
+                                useCenter = false,
+                                topLeft = outerTL,
+                                size = Size(outerSize, outerSize),
+                                style = Stroke(width = outerStroke, cap = StrokeCap.Round),
+                            )
+                            drawArc(
+                                brush = Brush.sweepGradient(
+                                    colors = listOf(HyperCyan, HyperBlue, HyperIndigo, HyperCyan),
+                                ),
+                                startAngle = -90f,
+                                sweepAngle = ((activeModulesCount / 5f).coerceIn(0.15f, 1f)) * 360f,
+                                useCenter = false,
+                                topLeft = outerTL,
+                                size = Size(outerSize, outerSize),
+                                style = Stroke(width = outerStroke, cap = StrokeCap.Round),
+                            )
+                            drawArc(
+                                color = ObsidianBorder.copy(alpha = 0.55f),
+                                startAngle = -90f,
+                                sweepAngle = 360f,
+                                useCenter = false,
+                                topLeft = innerTL,
+                                size = Size(innerSize, innerSize),
+                                style = Stroke(width = innerStroke, cap = StrokeCap.Round),
+                            )
+                            drawArc(
+                                brush = Brush.sweepGradient(
+                                    colors = listOf(HyperEmerald, HyperLoveGlow, HyperCyan, HyperEmerald),
+                                ),
+                                startAngle = -90f,
+                                sweepAngle = if (isFpsServiceRunning) 320f else 180f,
+                                useCenter = false,
+                                topLeft = innerTL,
+                                size = Size(innerSize, innerSize),
+                                style = Stroke(width = innerStroke, cap = StrokeCap.Round),
+                            )
+                        }
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Text(
+                                text = "$activeModulesCount/5",
+                                style = MaterialTheme.typography.titleSmall.copy(
+                                    fontFamily = JetBrainsMonoFontFamily,
+                                    fontWeight = FontWeight.Bold,
+                                ),
+                                color = TextPrimary,
+                            )
+                            Text(
+                                text = "Modules",
+                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
+                                color = TextSecondary,
+                            )
+                        }
+                    }
                 }
 
-                Spacer(modifier = Modifier.height(14.dp))
+                Spacer(modifier = Modifier.height(10.dp))
 
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                // Soft glowing dual-wave deck graphic
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(64.dp)
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(Color(0x66081224))
+                        .border(1.dp, ObsidianBorder, RoundedCornerShape(16.dp))
+                        .padding(horizontal = 10.dp, vertical = 8.dp),
                 ) {
-                    ObsidianInnerSurface(
-                        modifier = Modifier.weight(1f),
-                        contentPaddingHorizontal = 12.dp,
-                        contentPaddingVertical = 10.dp,
-                    ) {
-                        Text(
-                            text = "Overlay",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = TextSecondary,
+                    Canvas(modifier = Modifier.fillMaxSize()) {
+                        val gridColor = Color.White.copy(alpha = 0.08f)
+                        for (i in 1..2) {
+                            val y = size.height * (i / 3f)
+                            drawLine(gridColor, Offset(0f, y), Offset(size.width, y), strokeWidth = 1f)
+                        }
+
+                        val waveA = listOf(0.72f, 0.56f, 0.68f, 0.38f, 0.54f, 0.24f, 0.42f, 0.28f, 0.35f)
+                        val waveB = listOf(0.58f, 0.48f, 0.52f, 0.62f, 0.42f, 0.34f, 0.48f, 0.32f, 0.24f)
+
+                        fun drawWave(pts: List<Float>, strokeBrush: Brush, fillAlpha: Float, tint: Color) {
+                            val step = size.width / (pts.size - 1)
+                            val path = Path()
+                            val fill = Path()
+                            pts.forEachIndexed { idx, frac ->
+                                val x = idx * step
+                                val y = size.height * frac
+                                if (idx == 0) {
+                                    path.moveTo(x, y)
+                                    fill.moveTo(x, size.height)
+                                    fill.lineTo(x, y)
+                                } else {
+                                    val px = (idx - 1) * step
+                                    val py = size.height * pts[idx - 1]
+                                    val cx = (px + x) / 2f
+                                    path.cubicTo(cx, py, cx, y, x, y)
+                                    fill.cubicTo(cx, py, cx, y, x, y)
+                                }
+                            }
+                            fill.lineTo(size.width, size.height)
+                            fill.close()
+                            drawPath(
+                                path = fill,
+                                brush = Brush.verticalGradient(listOf(tint.copy(alpha = fillAlpha), Color.Transparent)),
+                            )
+                            drawPath(
+                                path = path,
+                                brush = strokeBrush,
+                                style = Stroke(width = 2.2.dp.toPx(), cap = StrokeCap.Round),
+                            )
+                        }
+
+                        drawWave(
+                            waveA,
+                            Brush.horizontalGradient(listOf(HyperEmerald, HyperCyan, HyperBlue)),
+                            0.20f,
+                            HyperCyan,
                         )
-                        Text(
-                            text = fpsModeSummary,
-                            style = MaterialTheme.typography.titleSmall,
-                            color = if (settings.fpsAlwaysShow || settings.fpsAutoGamesOnly) HyperCyan else TextPrimary,
-                            fontWeight = FontWeight.Bold,
+                        drawWave(
+                            waveB,
+                            Brush.horizontalGradient(listOf(HyperIndigo, HyperLoveGlow, HyperCyan)),
+                            0.14f,
+                            HyperLoveGlow,
                         )
                     }
-                    ObsidianInnerSurface(
-                        modifier = Modifier.weight(1f),
-                        contentPaddingHorizontal = 12.dp,
-                        contentPaddingVertical = 10.dp,
-                    ) {
-                        Text(
-                            text = "Shield Orb",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = TextSecondary,
-                        )
-                        Text(
-                            text = sidebarModeSummary,
-                            style = MaterialTheme.typography.titleSmall,
-                            color = if (settings.sidebarAlwaysShow || settings.sidebarAutoGamesOnly) HyperEmerald else TextPrimary,
-                            fontWeight = FontWeight.Bold,
+                    StatusPill(
+                        text = if (isFpsServiceRunning) "ACTIVE" else "STANDBY",
+                        accentColor = if (isFpsServiceRunning) HyperEmerald else HyperCyan,
+                        modifier = Modifier.align(Alignment.TopEnd),
+                    )
+                }
+            }
+        }
+
+        // 2. Active Modules Horizontal Carousel
+        item {
+            SectionHeader(
+                title = "Active Modules Carousel",
+                subtitle = "Tap any glowing tile to configure instantly",
+            )
+        }
+
+        item {
+            LazyRow(
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                item {
+                    TurboCarouselCard(
+                        title = "FPS Pill",
+                        subtitle = fpsModeSummary,
+                        icon = Icons.Rounded.Speed,
+                        accent = HyperCyan,
+                        active = settings.fpsAlwaysShow || settings.fpsAutoGamesOnly,
+                        onClick = { activeDetail = FpsDetailScreen.OVERLAY_APPEARANCE },
+                    )
+                }
+                item {
+                    TurboCarouselCard(
+                        title = "Shield Orb",
+                        subtitle = sidebarModeSummary,
+                        icon = Icons.Rounded.ViewSidebar,
+                        accent = HyperEmerald,
+                        active = settings.sidebarAlwaysShow || settings.sidebarAutoGamesOnly,
+                        onClick = { activeDetail = FpsDetailScreen.SIDEBAR_CONTROLS },
+                    )
+                }
+                item {
+                    TurboCarouselCard(
+                        title = "Crosshair",
+                        subtitle = if (settings.crosshairEnabled) settings.crosshairStyle.label else "OFF",
+                        icon = Icons.Rounded.CenterFocusStrong,
+                        accent = HyperLoveGlow,
+                        active = settings.crosshairEnabled,
+                        onClick = { activeDetail = FpsDetailScreen.GAMING_CROSSHAIR },
+                    )
+                }
+                item {
+                    TurboCarouselCard(
+                        title = "Thermal",
+                        subtitle = if (settings.thermalAlertEnabled) "${settings.thermalAlertThresholdC}°C" else refreshLabel,
+                        icon = Icons.Rounded.Thermostat,
+                        accent = HyperAmber,
+                        active = settings.thermalAlertEnabled,
+                        onClick = { activeDetail = FpsDetailScreen.THERMAL_PING_ALERTS },
+                    )
+                }
+                if (CallBlockerHelper.isSupported()) {
+                    item {
+                        val activeCall = settings.callBlockTarget != CallBlockTarget.OFF || settings.autoBlockCallsInGames
+                        TurboCarouselCard(
+                            title = "Call Block",
+                            subtitle = if (activeCall) "Armed" else "OFF",
+                            icon = Icons.Rounded.PhoneDisabled,
+                            accent = HyperIndigo,
+                            active = activeCall,
+                            onClick = { activeDetail = FpsDetailScreen.CALL_BLOCKER },
                         )
                     }
                 }
@@ -595,5 +796,69 @@ fun FpsTurboTab(
                 modifier = Modifier.testTag("fps_option_engine_profiler"),
             )
         }
+    }
+}
+
+@Composable
+private fun TurboCarouselCard(
+    title: String,
+    subtitle: String,
+    icon: ImageVector,
+    accent: Color,
+    active: Boolean,
+    onClick: () -> Unit,
+) {
+    LiquidGlassCard(
+        modifier = Modifier
+            .width(126.dp)
+            .clip(RoundedCornerShape(22.dp))
+            .clickable(onClick = onClick),
+        cornerRadius = 22.dp,
+        accentGlowColor = if (active) accent else null,
+        contentPadding = 12.dp,
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.Top,
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(36.dp)
+                    .clip(CircleShape)
+                    .background(accent.copy(alpha = if (active) 0.26f else 0.14f))
+                    .border(1.dp, accent.copy(alpha = if (active) 0.60f else 0.30f), CircleShape),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = title,
+                    tint = if (active) accent else TextSecondary,
+                    modifier = Modifier.size(19.dp),
+                )
+            }
+            Box(
+                modifier = Modifier
+                    .size(9.dp)
+                    .clip(CircleShape)
+                    .background(if (active) accent else Color.White.copy(alpha = 0.20f)),
+            )
+        }
+        Spacer(modifier = Modifier.height(12.dp))
+        Text(
+            text = title,
+            style = MaterialTheme.typography.labelLarge,
+            color = TextPrimary,
+            fontWeight = FontWeight.Bold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Text(
+            text = subtitle,
+            style = MaterialTheme.typography.labelSmall,
+            color = if (active) accent else TextSecondary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
 }

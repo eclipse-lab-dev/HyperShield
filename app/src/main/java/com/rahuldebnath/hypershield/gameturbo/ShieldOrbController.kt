@@ -1425,7 +1425,7 @@ class ShieldOrbController(
             background = GradientDrawable().apply {
                 shape = GradientDrawable.RECTANGLE
                 cornerRadius = dpToPx(7f).toFloat()
-                setColor(Color.parseColor("#C409090B"))
+                setColor(Color.parseColor("#CC0C172B"))
             }
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT,
@@ -2101,10 +2101,10 @@ class ShieldOrbController(
         private val MORPH_INTERPOLATOR = PathInterpolator(0.2f, 0.9f, 0.2f, 1f)
         private val CRESCENT_EASE_INTERPOLATOR = PathInterpolator(0.22f, 1f, 0.36f, 1f)
 
-        private val COLOR_ORB_GLASS_BG = Color.parseColor("#C2141417")
-        private val COLOR_CRESCENT_BG = Color.parseColor("#99141E38")
-        private val COLOR_CRESCENT_RIM = Color.parseColor("#80FFFFFF")
-        private val COLOR_ARC_CHIP_BG = Color.parseColor("#CC141417")
-        private val COLOR_TEXT_PRIMARY = Color.parseColor("#F5F5F7")
+        private val COLOR_ORB_GLASS_BG = Color.parseColor("#CC12203B")
+        private val COLOR_CRESCENT_BG = Color.parseColor("#B0162447")
+        private val COLOR_CRESCENT_RIM = Color.parseColor("#9938E8FF")
+        private val COLOR_ARC_CHIP_BG = Color.parseColor("#D412203A")
+        private val COLOR_TEXT_PRIMARY = Color.parseColor("#F3F8FF")
     }
 }

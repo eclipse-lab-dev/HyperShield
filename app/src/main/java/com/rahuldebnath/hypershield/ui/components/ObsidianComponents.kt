@@ -59,10 +59,11 @@ import com.rahuldebnath.hypershield.ui.theme.ObsidianInnerRow
 import com.rahuldebnath.hypershield.ui.theme.TextOnAccent
 import com.rahuldebnath.hypershield.ui.theme.TextSecondary
 
-val HyperPrimaryGradient: Brush = Brush.verticalGradient(
+val HyperPrimaryGradient: Brush = Brush.horizontalGradient(
     colors = listOf(
-        Color(0xEBF5F5F7),
-        Color(0xD4D4D4D8),
+        HyperCyan,
+        HyperBlue,
+        Color(0xFFC084FC),
     ),
 )
 
@@ -151,7 +152,7 @@ fun HyperGradientButton(
             .height(height)
             .clip(shape)
             .background(HyperPrimaryGradient)
-            .border(1.dp, Color(0x4DFFFFFF), shape)
+            .border(1.dp, Color(0x66FFFFFF), shape)
             .alpha(if (enabled) 1f else 0.5f)
             .clickable(enabled = enabled, onClick = onClick)
             .padding(horizontal = 16.dp),
@@ -177,7 +178,7 @@ fun HyperGradientProgressBar(
             .fillMaxWidth()
             .height(height)
             .clip(RoundedCornerShape(50))
-            .background(Color(0x33FFFFFF)),
+            .background(Color(0x267BE4FF)),
     ) {
         if (clamped > 0f) {
             Box(

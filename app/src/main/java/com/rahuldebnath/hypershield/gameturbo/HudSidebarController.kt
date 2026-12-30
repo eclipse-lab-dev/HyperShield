@@ -1082,11 +1082,17 @@ class HudSidebarController(
         privateDnsButtons.clear()
 
         val radiusPx = dpToPx(24f).toFloat()
-        val bgDrawable = GradientDrawable().apply {
+        val bgDrawable = GradientDrawable(
+            GradientDrawable.Orientation.TL_BR,
+            intArrayOf(
+                Color.parseColor("#E0162744"),
+                Color.parseColor("#DE0E182D"),
+                Color.parseColor("#E01B1433"),
+            ),
+        ).apply {
             shape = GradientDrawable.RECTANGLE
             cornerRadius = radiusPx
-            setColor(COLOR_PANEL_BG)
-            setStroke(dpToPx(1f), COLOR_PANEL_BORDER)
+            setStroke(dpToPx(1.2f), COLOR_PANEL_BORDER)
         }
         panelBackgroundDrawable = bgDrawable
 
@@ -3507,22 +3513,22 @@ class HudSidebarController(
         private const val DEFERRED_REFRESH_DELAY_MS = 180L
         private val MORPH_INTERPOLATOR = PathInterpolator(0.2f, 0.9f, 0.2f, 1f)
 
-        private val COLOR_PANEL_BG = Color.parseColor("#D40E0E11")
-        private val COLOR_PANEL_BORDER = Color.parseColor("#2BFFFFFF")
-        private val COLOR_CARD_BG = Color.parseColor("#8A1A1A1E")
-        private val COLOR_INNER_BG = Color.parseColor("#94161619")
-        private val COLOR_BORDER = Color.parseColor("#26FFFFFF")
-        private val COLOR_CYAN = Color.parseColor("#F5F5F7")
-        private val COLOR_BLUE_ACCENT = Color.parseColor("#60A5FA")
-        private val COLOR_CYAN_BORDER = Color.parseColor("#3BFFFFFF")
-        private val COLOR_HANDLE_CYAN = Color.parseColor("#CCF5F5F7")
-        private val COLOR_EMERALD = Color.parseColor("#34D399")
+        private val COLOR_PANEL_BG = Color.parseColor("#E00F1B33")
+        private val COLOR_PANEL_BORDER = Color.parseColor("#6638E8FF")
+        private val COLOR_CARD_BG = Color.parseColor("#8A162644")
+        private val COLOR_INNER_BG = Color.parseColor("#9412203A")
+        private val COLOR_BORDER = Color.parseColor("#477BE4FF")
+        private val COLOR_CYAN = Color.parseColor("#38E8FF")
+        private val COLOR_BLUE_ACCENT = Color.parseColor("#A855F7")
+        private val COLOR_CYAN_BORDER = Color.parseColor("#7338E8FF")
+        private val COLOR_HANDLE_CYAN = Color.parseColor("#D9F472B6")
+        private val COLOR_EMERALD = Color.parseColor("#34E89E")
         private val COLOR_AMBER = Color.parseColor("#FBBF24")
         private val COLOR_GOLD = Color.parseColor("#FBBF24")
-        private val COLOR_RED = Color.parseColor("#F87171")
-        private val COLOR_CORAL_RED = Color.parseColor("#F87171")
-        private val COLOR_DARK_ON_ACCENT = Color.parseColor("#09090B")
-        private val COLOR_TEXT_PRIMARY = Color.parseColor("#F5F5F7")
-        private val COLOR_TEXT_SECONDARY = Color.parseColor("#A1A1AA")
+        private val COLOR_RED = Color.parseColor("#FB7185")
+        private val COLOR_CORAL_RED = Color.parseColor("#FB7185")
+        private val COLOR_DARK_ON_ACCENT = Color.parseColor("#04121C")
+        private val COLOR_TEXT_PRIMARY = Color.parseColor("#F3F8FF")
+        private val COLOR_TEXT_SECONDARY = Color.parseColor("#A8B8D3")
     }
 }

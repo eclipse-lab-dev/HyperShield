@@ -41,11 +41,14 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.rahuldebnath.hypershield.ui.theme.GlassOrbBlue
+import com.rahuldebnath.hypershield.ui.theme.GlassOrbLove
 import com.rahuldebnath.hypershield.ui.theme.GlassOrbTeal
+import com.rahuldebnath.hypershield.ui.theme.GlassOrbViolet
 import com.rahuldebnath.hypershield.ui.theme.GlassRimBottom
 import com.rahuldebnath.hypershield.ui.theme.GlassRimTop
 import com.rahuldebnath.hypershield.ui.theme.HyperBlue
 import com.rahuldebnath.hypershield.ui.theme.HyperCyan
+import com.rahuldebnath.hypershield.ui.theme.HyperLoveGlow
 import com.rahuldebnath.hypershield.ui.theme.ObsidianBg
 import com.rahuldebnath.hypershield.ui.theme.ObsidianBgDeep
 import com.rahuldebnath.hypershield.ui.theme.ObsidianBorder
@@ -72,29 +75,65 @@ fun LiquidGlassBackdrop(
             ),
     ) {
         Canvas(modifier = Modifier.fillMaxSize()) {
-            val topRightCenter = Offset(x = size.width * 0.86f, y = size.height * 0.12f)
-            val topRightRadius = size.maxDimension * 0.54f
+            // Soft sRGB Cyan-Blue orb (top-left ambient glow)
+            val topLeftCenter = Offset(x = size.width * 0.14f, y = size.height * 0.12f)
+            val topLeftRadius = size.maxDimension * 0.56f
             drawCircle(
                 brush = Brush.radialGradient(
                     colors = listOf(
+                        GlassOrbBlue.copy(alpha = 0.24f),
                         GlassOrbBlue.copy(alpha = 0.08f),
-                        GlassOrbBlue.copy(alpha = 0.03f),
                         Color.Transparent,
                     ),
-                    center = topRightCenter,
-                    radius = topRightRadius,
+                    center = topLeftCenter,
+                    radius = topLeftRadius,
                 ),
-                center = topRightCenter,
-                radius = topRightRadius,
+                center = topLeftCenter,
+                radius = topLeftRadius,
             )
 
-            val bottomLeftCenter = Offset(x = size.width * 0.14f, y = size.height * 0.88f)
-            val bottomLeftRadius = size.maxDimension * 0.50f
+            // Soft RGB Violet orb (right-upper ambient wash)
+            val midRightCenter = Offset(x = size.width * 0.90f, y = size.height * 0.30f)
+            val midRightRadius = size.maxDimension * 0.54f
             drawCircle(
                 brush = Brush.radialGradient(
                     colors = listOf(
-                        GlassOrbTeal.copy(alpha = 0.07f),
-                        GlassOrbTeal.copy(alpha = 0.02f),
+                        GlassOrbViolet.copy(alpha = 0.22f),
+                        GlassOrbViolet.copy(alpha = 0.07f),
+                        Color.Transparent,
+                    ),
+                    center = midRightCenter,
+                    radius = midRightRadius,
+                ),
+                center = midRightCenter,
+                radius = midRightRadius,
+            )
+
+            // Soft Love Glow rose-magenta ambient orb (gentle blend behind cards)
+            val loveCenter = Offset(x = size.width * 0.78f, y = size.height * 0.68f)
+            val loveRadius = size.maxDimension * 0.48f
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(
+                        GlassOrbLove.copy(alpha = 0.17f),
+                        GlassOrbLove.copy(alpha = 0.05f),
+                        Color.Transparent,
+                    ),
+                    center = loveCenter,
+                    radius = loveRadius,
+                ),
+                center = loveCenter,
+                radius = loveRadius,
+            )
+
+            // Soft sRGB Teal-Emerald orb (bottom-left depth glow)
+            val bottomLeftCenter = Offset(x = size.width * 0.12f, y = size.height * 0.88f)
+            val bottomLeftRadius = size.maxDimension * 0.52f
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(
+                        GlassOrbTeal.copy(alpha = 0.20f),
+                        GlassOrbTeal.copy(alpha = 0.06f),
                         Color.Transparent,
                     ),
                     center = bottomLeftCenter,
@@ -119,15 +158,16 @@ fun LiquidGlassCard(
 ) {
     val shape = RoundedCornerShape(cornerRadius)
     val resolvedBorderBrush = borderBrush ?: if (accentGlowColor != null) {
-        Brush.verticalGradient(
+        Brush.linearGradient(
             colors = listOf(
-                accentGlowColor.copy(alpha = 0.45f),
+                accentGlowColor.copy(alpha = 0.62f),
                 GlassRimTop,
                 GlassRimBottom,
+                accentGlowColor.copy(alpha = 0.24f),
             ),
         )
     } else {
-        Brush.verticalGradient(
+        Brush.linearGradient(
             colors = listOf(
                 GlassRimTop,
                 ObsidianBorder,
@@ -136,21 +176,12 @@ fun LiquidGlassCard(
         )
     }
 
-    val backgroundBrush = if (accentGlowColor != null) {
-        Brush.verticalGradient(
-            colors = listOf(
-                ObsidianCardTop,
-                ObsidianCardBottom,
-            ),
-        )
-    } else {
-        Brush.verticalGradient(
-            colors = listOf(
-                ObsidianCardTop,
-                ObsidianCardBottom,
-            ),
-        )
-    }
+    val backgroundBrush = Brush.verticalGradient(
+        colors = listOf(
+            ObsidianCardTop,
+            ObsidianCardBottom,
+        ),
+    )
 
     Box(
         modifier = modifier
@@ -163,28 +194,32 @@ fun LiquidGlassCard(
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(64.dp)
+                    .height(92.dp)
                     .background(
-                        Brush.verticalGradient(
+                        Brush.radialGradient(
                             colors = listOf(
-                                accentGlowColor.copy(alpha = 0.10f),
+                                accentGlowColor.copy(alpha = 0.16f),
+                                HyperLoveGlow.copy(alpha = 0.05f),
                                 Color.Transparent,
                             ),
+                            radius = 360f,
                         ),
                     ),
             )
         }
-        // Specular top-edge highlight shimmer
+        // Specular top-edge highlight shimmer (sRGB cyan to soft love-glow reflection)
         Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(1.dp)
-                .padding(horizontal = 20.dp)
+                .padding(horizontal = 22.dp)
                 .background(
                     Brush.horizontalGradient(
                         colors = listOf(
                             Color.Transparent,
-                            Color.White.copy(alpha = 0.24f),
+                            HyperCyan.copy(alpha = 0.42f),
+                            Color.White.copy(alpha = 0.35f),
+                            HyperLoveGlow.copy(alpha = 0.32f),
                             Color.Transparent,
                         ),
                     ),
